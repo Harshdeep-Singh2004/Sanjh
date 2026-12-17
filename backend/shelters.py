@@ -1,0 +1,189 @@
+"""Safe shelter lookup via Geoapify Places API with local JSON fallback."""
+
+from __future__ import annotations
+
+import json
+import math
+import os
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+from typing import Any
+
+GEOAPIFY_PLACES_URL = "https://api.geoapify.com/v2/places"
+DEFAULT_CATEGORIES = "service.police,healthcare,service.vehicle.fuel"
+FALLBACK_DATA_PATH = Path(__file__).resolve().parent / "data" / "shelters_ropar_patiala.json"
+
+
+def haversine_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    """Return great-circle distance in meters between two WGS84 coordinates."""
+    radius_m = 6371000.0
+    phi1 = math.radians(lat1)
+    phi2 = math.radians(lat2)
+    d_phi = math.radians(lat2 - lat1)
+    d_lambda = math.radians(lon2 - lon1)
+    a = (
+        math.sin(d_phi / 2.0) ** 2
+        + math.cos(phi1) * math.cos(phi2) * math.sin(d_lambda / 2.0) ** 2
+    )
+    return 2.0 * radius_m * math.atan2(math.sqrt(a), math.sqrt(1.0 - a))
+
+
+def build_google_maps_walking_url(lat: float, lon: float) -> str:
+    """Build a keyless Google Maps walking directions deep link."""
+    return (
+        f"https://www.google.com/maps/dir/?api=1"
+        f"&destination={lat:.6f},{lon:.6f}&travelmode=walking"
+    )
+
+
+def _normalize_category(raw_categories: list[str] | str | None) -> str:
+    if isinstance(raw_categories, str):
+        joined = raw_categories.lower()
+    elif isinstance(raw_categories, list):
+        joined = " ".join(str(c).lower() for c in raw_categories)
+    else:
+        return "safe_haven"
+
+    if "police" in joined:
+        return "police"
+    if "health" in joined or "hospital" in joined:
+        return "hospital"
+    if "fuel" in joined:
+        return "fuel"
+    if "transit" in joined or "bus" in joined or "rail" in joined:
+        return "transit"
+    return "safe_haven"
+
+
+def _load_fallback_shelters() -> list[dict[str, Any]]:
+    with FALLBACK_DATA_PATH.open("r", encoding="utf-8") as f:
+        return json.load(f)
+
+
+def _format_shelter(
+    item_id: str,
+    name: str,
+    category: str,
+    address: str,
+    lat: float,
+    lon: float,
+    origin_lat: float,
+    origin_lon: float,
+    source: str,
+) -> dict[str, Any]:
+    dist_m = round(haversine_m(origin_lat, origin_lon, lat, lon))
+    return {
+        "id": item_id,
+        "name": name,
+        "category": category,
+        "address": address,
+        "lat": round(lat, 6),
+        "lon": round(lon, 6),
+        "distance_m": dist_m,
+        "distance_km": round(dist_m / 1000.0, 2),
+        "maps_url": build_google_maps_walking_url(lat, lon),
+        "source": source,
+    }
+
+
+def _query_geoapify(
+    lat: float,
+    lon: float,
+    api_key: str,
+    radius_m: int = 3000,
+    limit: int = 10,
+    timeout: float = 4.0,
+) -> list[dict[str, Any]]:
+    # Geoapify requires longitude FIRST in both filter=circle and bias=proximity.
+    params = urllib.parse.urlencode(
+        {
+            "categories": DEFAULT_CATEGORIES,
+            "filter": f"circle:{lon},{lat},{radius_m}",
+            "bias": f"proximity:{lon},{lat}",
+            "limit": limit,
+            "apiKey": api_key,
+        }
+    )
+    url = f"{GEOAPIFY_PLACES_URL}?{params}"
+    req = urllib.request.Request(url, headers={"Accept": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        payload = json.loads(resp.read().decode("utf-8"))
+
+    features = payload.get("features") or []
+    results: list[dict[str, Any]] = []
+    for idx, feat in enumerate(features):
+        props = feat.get("properties") or {}
+        geom = feat.get("geometry") or {}
+        coords = geom.get("coordinates") or []
+        if len(coords) < 2:
+            continue
+        place_lon, place_lat = float(coords[0]), float(coords[1])
+        name = props.get("name") or props.get("address_line1") or "24/7 Safe Haven"
+        address = (
+            props.get("formatted")
+            or props.get("address_line2")
+            or f"{place_lat:.4f}, {place_lon:.4f}"
+        )
+        category = _normalize_category(props.get("categories"))
+        place_id = str(props.get("place_id") or f"geoapify-{idx}")
+        results.append(
+            _format_shelter(
+                item_id=place_id,
+                name=name,
+                category=category,
+                address=address,
+                lat=place_lat,
+                lon=place_lon,
+                origin_lat=lat,
+                origin_lon=lon,
+                source="geoapify",
+            )
+        )
+    return results
+
+
+def find_nearest_shelters(
+    lat: float,
+    lon: float,
+    limit: int = 3,
+    radius_m: int = 3000,
+    timeout: float = 4.0,
+) -> list[dict[str, Any]]:
+    """Return top `limit` nearest shelters sorted by distance, falling back to local JSON."""
+    api_key = os.environ.get("GEOAPIFY_API_KEY", "").strip()
+    shelters: list[dict[str, Any]] = []
+
+    if api_key:
+        try:
+            shelters = _query_geoapify(
+                lat=lat,
+                lon=lon,
+                api_key=api_key,
+                radius_m=radius_m,
+                limit=10,
+                timeout=timeout,
+            )
+        except (urllib.error.URLError, TimeoutError, ValueError, KeyError, OSError):
+            shelters = []
+
+    if not shelters:
+        fallback_items = _load_fallback_shelters()
+        shelters = [
+            _format_shelter(
+                item_id=str(item["id"]),
+                name=str(item["name"]),
+                category=str(item.get("category", "safe_haven")),
+                address=str(item.get("address", "")),
+                lat=float(item["lat"]),
+                lon=float(item["lon"]),
+                origin_lat=lat,
+                origin_lon=lon,
+                source="offline_fallback",
+            )
+            for item in fallback_items
+        ]
+
+    shelters.sort(key=lambda s: s["distance_m"])
+    return shelters[:limit]

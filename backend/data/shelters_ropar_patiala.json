@@ -1,0 +1,123 @@
+[
+  {
+    "id": "ropar-civil-hospital",
+    "name": "Civil Hospital Rupnagar",
+    "category": "hospital",
+    "city": "Rupnagar",
+    "address": "Hospital Road, Near Bela Chowk, Rupnagar, Punjab 140001",
+    "lat": 30.9664,
+    "lon": 76.5331,
+    "open_24_7": true,
+    "notes": "24/7 government emergency & trauma ward"
+  },
+  {
+    "id": "ropar-city-ps",
+    "name": "Police Station City Rupnagar",
+    "category": "police",
+    "city": "Rupnagar",
+    "address": "College Road, Near Mini Secretariat, Rupnagar, Punjab 140001",
+    "lat": 30.9688,
+    "lon": 76.5269,
+    "open_24_7": true,
+    "notes": "24/7 district police station"
+  },
+  {
+    "id": "ropar-nh205-fuel",
+    "name": "IndianOil Highway Fuel Station (Rupnagar Bypass)",
+    "category": "fuel",
+    "city": "Rupnagar",
+    "address": "NH-205 Chandigarh-Rupnagar Highway, Rupnagar, Punjab 140001",
+    "lat": 30.9552,
+    "lon": 76.5184,
+    "open_24_7": true,
+    "notes": "24/7 lit highway fuel station near IIT Ropar corridor"
+  },
+  {
+    "id": "morinda-chc",
+    "name": "Community Health Centre Morinda",
+    "category": "hospital",
+    "city": "Morinda",
+    "address": "Rupnagar-Morinda Road, Morinda, Punjab 140101",
+    "lat": 30.7931,
+    "lon": 76.4956,
+    "open_24_7": true,
+    "notes": "24/7 emergency medical centre mid-corridor"
+  },
+  {
+    "id": "morinda-ps",
+    "name": "Police Station Morinda",
+    "category": "police",
+    "city": "Morinda",
+    "address": "GTB Nagar, Morinda, Punjab 140101",
+    "lat": 30.7918,
+    "lon": 76.4994,
+    "open_24_7": true,
+    "notes": "24/7 highway police station"
+  },
+  {
+    "id": "bassi-pathana-ps",
+    "name": "Police Station Bassi Pathana",
+    "category": "police",
+    "city": "Bassi Pathana",
+    "address": "Morinda-Sirhind Road, Bassi Pathana, Fatehgarh Sahib, Punjab 140412",
+    "lat": 30.6924,
+    "lon": 76.4041,
+    "open_24_7": true,
+    "notes": "24/7 police post between Morinda and Sirhind"
+  },
+  {
+    "id": "sirhind-civil-hospital",
+    "name": "Civil Hospital Fatehgarh Sahib (Sirhind)",
+    "category": "hospital",
+    "city": "Sirhind",
+    "address": "GT Road / Fatehgarh Sahib Road, Sirhind, Punjab 140406",
+    "lat": 30.6435,
+    "lon": 76.3849,
+    "open_24_7": true,
+    "notes": "24/7 district civil hospital"
+  },
+  {
+    "id": "sirhind-junction",
+    "name": "Sirhind Junction Railway Station (RPF Post)",
+    "category": "transit",
+    "city": "Sirhind",
+    "address": "Railway Station Road, Sirhind, Punjab 140406",
+    "lat": 30.6311,
+    "lon": 76.3812,
+    "open_24_7": true,
+    "notes": "24/7 staffed rail junction with RPF/GRP helpdesk"
+  },
+  {
+    "id": "sirhind-gt-fuel",
+    "name": "HPCL Highway Plaza (NH-44 Sirhind)",
+    "category": "fuel",
+    "city": "Sirhind",
+    "address": "NH-44 GT Road, Near Sirhind Flyover, Punjab 140406",
+    "lat": 30.6254,
+    "lon": 76.3948,
+    "open_24_7": true,
+    "notes": "24/7 lit NH-44 highway fuel & rest stop"
+  },
+  {
+    "id": "patiala-rajindra-hospital",
+    "name": "Government Rajindra Hospital Patiala",
+    "category": "hospital",
+    "city": "Patiala",
+    "address": "Sangrur Road, New Lal Bagh Colony, Patiala, Punjab 147001",
+    "lat": 30.3292,
+    "lon": 76.3853,
+    "open_24_7": true,
+    "notes": "24/7 tertiary emergency hospital"
+  },
+  {
+    "id": "patiala-bus-stand",
+    "name": "Patiala ISBT Bus Stand & Police Chowki",
+    "category": "transit",
+    "city": "Patiala",
+    "address": "Rajpura Road, Near Sheranwala Gate, Patiala, Punjab 147001",
+    "lat": 30.3398,
+    "lon": 76.4017,
+    "open_24_7": true,
+    "notes": "24/7 major bus terminal with on-site police chowki"
+  }
+]
