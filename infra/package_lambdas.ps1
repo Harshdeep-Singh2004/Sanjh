@@ -1,5 +1,6 @@
 # Packages the backend/ folder into infra/sanjh-backend.zip for AWS Lambda upload.
 $ErrorActionPreference = "Stop"
+$ProgressPreference = "SilentlyContinue"
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 $ZipPath = Join-Path $PSScriptRoot "sanjh-backend.zip"
 

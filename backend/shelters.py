@@ -12,7 +12,9 @@ from pathlib import Path
 from typing import Any
 
 GEOAPIFY_PLACES_URL = "https://api.geoapify.com/v2/places"
-DEFAULT_CATEGORIES = "service.police,healthcare,service.vehicle.fuel"
+DEFAULT_CATEGORIES = (
+    "service.police,healthcare,service.vehicle.fuel,public_transport,service.fire_station"
+)
 FALLBACK_DATA_PATH = Path(__file__).resolve().parent / "data" / "shelters_ropar_patiala.json"
 
 
@@ -46,13 +48,13 @@ def _normalize_category(raw_categories: list[str] | str | None) -> str:
     else:
         return "safe_haven"
 
-    if "police" in joined:
-        return "police"
+    if "police" in joined or "fire_station" in joined:
+        return "police" if "police" in joined else "fire_station"
     if "health" in joined or "hospital" in joined:
         return "hospital"
     if "fuel" in joined:
         return "fuel"
-    if "transit" in joined or "bus" in joined or "rail" in joined:
+    if "public_transport" in joined or "transit" in joined or "bus" in joined or "rail" in joined or "train" in joined:
         return "transit"
     return "safe_haven"
 
@@ -148,7 +150,7 @@ def find_nearest_shelters(
     lat: float,
     lon: float,
     limit: int = 3,
-    radius_m: int = 3000,
+    radius_m: int = 5000,
     timeout: float = 4.0,
 ) -> list[dict[str, Any]]:
     """Return top `limit` nearest shelters sorted by distance, falling back to local JSON."""

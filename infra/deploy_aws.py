@@ -159,20 +159,15 @@ def ensure_lambda(
 
 def ensure_function_url(region: str, fn_name: str) -> str:
     lam = boto3.client("lambda", region_name=region)
-    cors = {
-        "AllowOrigins": ["*"],
-        "AllowMethods": ["*"],
-        "AllowHeaders": ["*"],
-        "MaxAge": 3600,
-    }
+    # lambda_function.py emits full CORS headers for OPTIONS/GET/POST; do not duplicate on Function URL.
     try:
         url = lam.get_function_url_config(FunctionName=fn_name)["FunctionUrl"]
-        lam.update_function_url_config(FunctionName=fn_name, AuthType="NONE", Cors=cors)
+        lam.update_function_url_config(FunctionName=fn_name, AuthType="NONE", Cors={})
     except ClientError as exc:
         if exc.response["Error"]["Code"] != "ResourceNotFoundException":
             raise
         url = lam.create_function_url_config(
-            FunctionName=fn_name, AuthType="NONE", Cors=cors
+            FunctionName=fn_name, AuthType="NONE"
         )["FunctionUrl"]
 
     try:
@@ -182,6 +177,17 @@ def ensure_function_url(region: str, fn_name: str) -> str:
             Action="lambda:InvokeFunctionUrl",
             Principal="*",
             FunctionUrlAuthType="NONE",
+        )
+    except ClientError as exc:
+        if exc.response["Error"]["Code"] != "ResourceConflictException":
+            raise
+    try:
+        lam.add_permission(
+            FunctionName=fn_name,
+            StatementId="FunctionURLInvokeFunction",
+            Action="lambda:InvokeFunction",
+            Principal="*",
+            InvokedViaFunctionUrl=True,
         )
     except ClientError as exc:
         if exc.response["Error"]["Code"] != "ResourceConflictException":
