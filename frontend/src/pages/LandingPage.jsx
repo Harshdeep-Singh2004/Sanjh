@@ -8,7 +8,6 @@ import {
   RadioTower,
   ShieldCheck,
   TrainFront,
-  UserPlus,
 } from "lucide-react";
 import { isApiConfigured, startTrip } from "../lib/api";
 import { findOfflineShelters } from "../lib/offlineShelters";
@@ -19,9 +18,9 @@ const DEMO_PRESETS = [
   {
     id: "dense_fog_crawl",
     title: "Dense Fog Crawl (120m vis)",
-    subtitle: "Slow on-route crawl in <150m fog — stays calm without false alarm",
+    subtitle: "Slow on-route crawl · no false alarm",
     icon: CloudFog,
-    accent: "border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-amber-200",
+    dot: "bg-amber-400",
     mode: "two_wheeler",
     start_lat: 30.7931,
     start_lon: 76.4956,
@@ -30,9 +29,9 @@ const DEMO_PRESETS = [
   {
     id: "rural_dead_zone",
     title: "Rural Dead-Zone Timeout",
-    subtitle: "Cloud Step Functions waitForTaskToken escalates if signal drops",
+    subtitle: "Step Functions escalates on silence",
     icon: RadioTower,
-    accent: "border-sky-500/40 bg-sky-500/10 hover:bg-sky-500/20 text-sky-200",
+    dot: "bg-sky-400",
     mode: "bus",
     start_lat: 30.6924,
     start_lon: 76.4041,
@@ -41,9 +40,9 @@ const DEMO_PRESETS = [
   {
     id: "battery_cliff",
     title: "4°C Battery Cliff",
-    subtitle: "Post-dusk battery <15% fires pre-shutdown briefing & shelter pins",
+    subtitle: "Post-dusk <15% pre-shutdown alert",
     icon: BatteryWarning,
-    accent: "border-rose-500/40 bg-rose-500/10 hover:bg-rose-500/20 text-rose-200",
+    dot: "bg-rose-400",
     mode: "two_wheeler",
     start_lat: 30.635,
     start_lon: 76.384,
@@ -52,9 +51,9 @@ const DEMO_PRESETS = [
 ];
 
 const MODES = [
-  { id: "two_wheeler", label: "Two-Wheeler / Auto / Cab", icon: Bike, timeout: "10m" },
-  { id: "bus", label: "Bus", icon: Bus, timeout: "15m" },
-  { id: "train", label: "Train", icon: TrainFront, timeout: "25m" },
+  { id: "two_wheeler", label: "Two-Wheeler / Auto", icon: Bike },
+  { id: "bus", label: "Bus", icon: Bus },
+  { id: "train", label: "Train", icon: TrainFront },
 ];
 
 function loadSavedGuardians() {
@@ -70,7 +69,7 @@ function loadSavedGuardians() {
       }
     }
   } catch {
-    // ignore storage parse errors
+    // ignore
   }
   return {
     g1: { slot: 1, name: "", email: "", phone: "" },
@@ -96,7 +95,7 @@ export default function LandingPage() {
     try {
       localStorage.setItem(GUARDIANS_STORAGE_KEY, JSON.stringify([g1, g2]));
     } catch {
-      // ignore storage quota errors
+      // ignore
     }
   }, [g1, g2]);
 
@@ -129,7 +128,7 @@ export default function LandingPage() {
   const launchTrip = async ({ preset = null } = {}) => {
     setError("");
     if (!preset && (!g1.name.trim() || !g1.email.trim() || !g1.phone.trim())) {
-      setError("Please fill Guardian 1 name, email, and phone (or click a 1-click Demo Preset above).");
+      setError("Guardian 1 name, email, and phone are required (or use a 1-click preset).");
       return;
     }
 
@@ -158,9 +157,8 @@ export default function LandingPage() {
       if (isApiConfigured()) {
         tripResult = await startTrip(payload);
       } else {
-        const localId = `demo-${Date.now().toString(36)}`;
         tripResult = {
-          trip_id: localId,
+          trip_id: `demo-${Date.now().toString(36)}`,
           status: "ACTIVE",
           mode: payload.mode,
           timeout_seconds: 120,
@@ -179,7 +177,7 @@ export default function LandingPage() {
       );
       navigate(`/ride?tripId=${encodeURIComponent(tripResult.trip_id)}`);
     } catch (err) {
-      setError(err.message || "Unable to start trip. Check API connection.");
+      setError(err.message || "Unable to start trip.");
     } finally {
       setLoadingKey("");
     }
@@ -187,37 +185,30 @@ export default function LandingPage() {
 
   return (
     <div className="min-h-screen bg-[#050608] text-slate-100 flex flex-col">
-      <header className="border-b border-slate-800/80 bg-[#080a0f]/90 backdrop-blur">
-        <div className="max-w-3xl mx-auto px-4 py-4 flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className="h-9 w-9 rounded-xl bg-amber-500/15 border border-amber-400/30 flex items-center justify-center">
-              <ShieldCheck className="h-5 w-5 text-amber-400" />
-            </div>
-            <div>
-              <h1 className="text-lg font-semibold tracking-tight">
-                Sanjh <span className="text-amber-400 font-normal text-sm">साँझ</span>
-              </h1>
-              <p className="text-xs text-slate-400">
-                Cloud-backed winter commute safety · Rupnagar → Sirhind → Patiala
-              </p>
-            </div>
-          </div>
-          <span className="text-[11px] px-2.5 py-1 rounded-full bg-slate-900 border border-slate-800 text-slate-300">
-            {isApiConfigured() ? "AWS Cloud Connected" : "Local Preview Mode"}
+      <header className="max-w-2xl w-full mx-auto px-5 pt-7 pb-4 flex items-center justify-between">
+        <div className="flex items-center gap-2.5">
+          <ShieldCheck className="h-5 w-5 text-amber-400" />
+          <span className="text-base font-semibold tracking-tight">
+            Sanjh <span className="text-slate-500 font-normal">साँझ</span>
           </span>
         </div>
+        <span className="inline-flex items-center gap-1.5 text-[11px] text-slate-400">
+          <span
+            className={`h-1.5 w-1.5 rounded-full ${
+              isApiConfigured() ? "bg-emerald-400" : "bg-amber-400"
+            }`}
+          />
+          {isApiConfigured() ? "Cloud Active" : "Local Preview"}
+        </span>
       </header>
 
-      <main className="flex-1 max-w-3xl w-full mx-auto px-4 py-6 space-y-6">
+      <main className="flex-1 max-w-2xl w-full mx-auto px-5 pb-10 space-y-6">
         {/* 3 One-Click Demo Presets */}
-        <section className="space-y-3">
-          <div className="flex items-center justify-between">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-              1-Click Judge Demo Presets
-            </h2>
-            <span className="text-xs text-slate-500">Zero login · Instant /ride</span>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <section className="space-y-2.5">
+          <p className="text-[11px] uppercase tracking-widest text-slate-500">
+            Quick Demo Presets
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             {DEMO_PRESETS.map((preset) => {
               const Icon = preset.icon;
               const isBusy = loadingKey === preset.id;
@@ -227,13 +218,14 @@ export default function LandingPage() {
                   type="button"
                   disabled={Boolean(loadingKey)}
                   onClick={() => launchTrip({ preset })}
-                  className={`text-left p-3.5 rounded-xl border transition ${preset.accent} disabled:opacity-50`}
+                  className="group text-left p-3.5 rounded-2xl border border-white/10 bg-white/[0.02] hover:bg-white/[0.05] hover:border-white/20 transition disabled:opacity-50"
                 >
-                  <div className="flex items-center gap-2 font-medium text-sm">
-                    <Icon className="h-4 w-4 shrink-0" />
-                    <span>{isBusy ? "Starting..." : preset.title}</span>
+                  <div className="flex items-center gap-2 text-xs font-medium text-slate-100">
+                    <span className={`h-1.5 w-1.5 rounded-full ${preset.dot}`} />
+                    <Icon className="h-3.5 w-3.5 text-slate-400 group-hover:text-slate-200" />
+                    <span className="truncate">{isBusy ? "Starting..." : preset.title}</span>
                   </div>
-                  <p className="mt-1.5 text-xs text-slate-300/80 leading-relaxed">
+                  <p className="mt-1.5 text-[11px] text-slate-400 leading-snug">
                     {preset.subtitle}
                   </p>
                 </button>
@@ -242,152 +234,127 @@ export default function LandingPage() {
           </div>
         </section>
 
-        {/* Trip Setup Form */}
-        <section className="rounded-2xl border border-slate-800 bg-[#0b0e14] p-5 space-y-5">
-          <h2 className="text-base font-semibold">Start Custom Winter Commute</h2>
+        {/* Minimal Trip Setup Card */}
+        <section className="rounded-2xl border border-white/10 bg-white/[0.02] p-5 space-y-5">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-medium text-slate-200">New Winter Commute</h2>
+            <span className="text-[11px] text-slate-500">Rupnagar → Patiala</span>
+          </div>
 
           {error && (
-            <div className="p-3 rounded-lg border border-rose-500/40 bg-rose-500/10 text-rose-200 text-xs">
+            <div className="p-3 rounded-xl border border-rose-500/30 bg-rose-500/10 text-rose-200 text-xs">
               {error}
             </div>
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs text-slate-400 mb-1">Destination</label>
-              <input
-                type="text"
-                value={destination}
-                onChange={(e) => setDestination(e.target.value)}
-                placeholder="Patiala"
-                className="w-full rounded-lg bg-[#06080c] border border-slate-800 px-3 py-2 text-sm focus:outline-none focus:border-amber-400"
-              />
-            </div>
-            <div>
-              <label className="block text-xs text-slate-400 mb-1">Expected Duration (mins)</label>
-              <input
-                type="number"
-                min={10}
-                max={600}
-                value={expectedMinutes}
-                onChange={(e) => setExpectedMinutes(e.target.value)}
-                className="w-full rounded-lg bg-[#06080c] border border-slate-800 px-3 py-2 text-sm focus:outline-none focus:border-amber-400"
-              />
-            </div>
-            <div>
-              <label className="block text-xs text-slate-400 mb-1">Your Name</label>
-              <input
-                type="text"
-                value={travelerName}
-                onChange={(e) => setTravelerName(e.target.value)}
-                placeholder="Traveler name"
-                className="w-full rounded-lg bg-[#06080c] border border-slate-800 px-3 py-2 text-sm focus:outline-none focus:border-amber-400"
-              />
-            </div>
-            <div>
-              <label className="block text-xs text-slate-400 mb-1">Your Phone (optional)</label>
-              <input
-                type="tel"
-                value={travelerPhone}
-                onChange={(e) => setTravelerPhone(e.target.value)}
-                placeholder="+91..."
-                className="w-full rounded-lg bg-[#06080c] border border-slate-800 px-3 py-2 text-sm focus:outline-none focus:border-amber-400"
-              />
-            </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <input
+              type="text"
+              value={destination}
+              onChange={(e) => setDestination(e.target.value)}
+              placeholder="Destination (e.g., Patiala)"
+              className="rounded-xl bg-black/40 border border-white/10 px-3.5 py-2.5 text-sm placeholder:text-slate-600 focus:outline-none focus:border-amber-400/60"
+            />
+            <input
+              type="number"
+              min={10}
+              max={600}
+              value={expectedMinutes}
+              onChange={(e) => setExpectedMinutes(e.target.value)}
+              placeholder="Duration (mins)"
+              className="rounded-xl bg-black/40 border border-white/10 px-3.5 py-2.5 text-sm placeholder:text-slate-600 focus:outline-none focus:border-amber-400/60"
+            />
+            <input
+              type="text"
+              value={travelerName}
+              onChange={(e) => setTravelerName(e.target.value)}
+              placeholder="Your name"
+              className="rounded-xl bg-black/40 border border-white/10 px-3.5 py-2.5 text-sm placeholder:text-slate-600 focus:outline-none focus:border-amber-400/60"
+            />
+            <input
+              type="tel"
+              value={travelerPhone}
+              onChange={(e) => setTravelerPhone(e.target.value)}
+              placeholder="Your phone (optional)"
+              className="rounded-xl bg-black/40 border border-white/10 px-3.5 py-2.5 text-sm placeholder:text-slate-600 focus:outline-none focus:border-amber-400/60"
+            />
           </div>
 
-          {/* Transport Mode */}
-          <div>
-            <label className="block text-xs text-slate-400 mb-2">
-              Transport Mode (adjusts cloud dead-zone & deviation thresholds)
-            </label>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-              {MODES.map((m) => {
-                const Icon = m.icon;
-                const active = mode === m.id;
-                return (
-                  <button
-                    key={m.id}
-                    type="button"
-                    onClick={() => setMode(m.id)}
-                    className={`flex items-center justify-between px-3 py-2.5 rounded-xl border text-xs font-medium transition ${
-                      active
-                        ? "border-amber-400 bg-amber-500/15 text-amber-200"
-                        : "border-slate-800 bg-[#06080c] text-slate-300 hover:border-slate-700"
-                    }`}
-                  >
-                    <span className="flex items-center gap-2">
-                      <Icon className="h-4 w-4" />
-                      {m.label}
-                    </span>
-                    <span className="text-[10px] text-slate-400">{m.timeout}</span>
-                  </button>
-                );
-              })}
-            </div>
+          {/* Transport Mode Segmented Control */}
+          <div className="grid grid-cols-3 gap-2 p-1 rounded-xl bg-black/40 border border-white/10">
+            {MODES.map((m) => {
+              const Icon = m.icon;
+              const active = mode === m.id;
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => setMode(m.id)}
+                  className={`flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg text-xs font-medium transition ${
+                    active
+                      ? "bg-white/10 text-amber-300"
+                      : "text-slate-400 hover:text-slate-200"
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  <span className="truncate">{m.label}</span>
+                </button>
+              );
+            })}
           </div>
 
           {/* 2 Guardians */}
-          <div className="space-y-3 pt-1">
-            <div className="flex items-center gap-2 text-xs font-medium text-slate-300">
-              <UserPlus className="h-4 w-4 text-amber-400" />
-              <span>2 Guardians (saved locally for repeat rides)</span>
-            </div>
-
-            <div className="p-3.5 rounded-xl border border-slate-800 bg-[#06080c] space-y-2.5">
-              <div className="text-xs font-medium text-amber-300">
-                Guardian 1 — Primary (Required)
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <div className="space-y-3">
+            <div className="space-y-2">
+              <p className="text-[11px] text-slate-400">Guardian 1 (Required)</p>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <input
                   type="text"
-                  placeholder="Name (e.g., Mom)"
+                  placeholder="Name"
                   value={g1.name}
                   onChange={(e) => setG1({ ...g1, name: e.target.value })}
-                  className="rounded-lg bg-[#0b0e14] border border-slate-800 px-3 py-2 text-xs focus:outline-none focus:border-amber-400"
+                  className="rounded-xl bg-black/40 border border-white/10 px-3 py-2 text-xs placeholder:text-slate-600 focus:outline-none focus:border-amber-400/60"
                 />
                 <input
                   type="email"
-                  placeholder="Email (SNS alert)"
+                  placeholder="Email"
                   value={g1.email}
                   onChange={(e) => setG1({ ...g1, email: e.target.value })}
-                  className="rounded-lg bg-[#0b0e14] border border-slate-800 px-3 py-2 text-xs focus:outline-none focus:border-amber-400"
+                  className="rounded-xl bg-black/40 border border-white/10 px-3 py-2 text-xs placeholder:text-slate-600 focus:outline-none focus:border-amber-400/60"
                 />
                 <input
                   type="tel"
-                  placeholder="Phone (+91...)"
+                  placeholder="Phone"
                   value={g1.phone}
                   onChange={(e) => setG1({ ...g1, phone: e.target.value })}
-                  className="rounded-lg bg-[#0b0e14] border border-slate-800 px-3 py-2 text-xs focus:outline-none focus:border-amber-400"
+                  className="rounded-xl bg-black/40 border border-white/10 px-3 py-2 text-xs placeholder:text-slate-600 focus:outline-none focus:border-amber-400/60"
                 />
               </div>
             </div>
 
-            <div className="p-3.5 rounded-xl border border-slate-800/80 bg-[#06080c] space-y-2.5">
-              <div className="text-xs font-medium text-slate-400">
-                Guardian 2 — Nearby / Hostel Contact (Optional)
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div className="space-y-2">
+              <p className="text-[11px] text-slate-500">Guardian 2 (Optional)</p>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <input
                   type="text"
                   placeholder="Name"
                   value={g2.name}
                   onChange={(e) => setG2({ ...g2, name: e.target.value })}
-                  className="rounded-lg bg-[#0b0e14] border border-slate-800 px-3 py-2 text-xs focus:outline-none focus:border-amber-400"
+                  className="rounded-xl bg-black/40 border border-white/10 px-3 py-2 text-xs placeholder:text-slate-600 focus:outline-none focus:border-amber-400/60"
                 />
                 <input
                   type="email"
                   placeholder="Email"
                   value={g2.email}
                   onChange={(e) => setG2({ ...g2, email: e.target.value })}
-                  className="rounded-lg bg-[#0b0e14] border border-slate-800 px-3 py-2 text-xs focus:outline-none focus:border-amber-400"
+                  className="rounded-xl bg-black/40 border border-white/10 px-3 py-2 text-xs placeholder:text-slate-600 focus:outline-none focus:border-amber-400/60"
                 />
                 <input
                   type="tel"
-                  placeholder="Phone (+91...)"
+                  placeholder="Phone"
                   value={g2.phone}
                   onChange={(e) => setG2({ ...g2, phone: e.target.value })}
-                  className="rounded-lg bg-[#0b0e14] border border-slate-800 px-3 py-2 text-xs focus:outline-none focus:border-amber-400"
+                  className="rounded-xl bg-black/40 border border-white/10 px-3 py-2 text-xs placeholder:text-slate-600 focus:outline-none focus:border-amber-400/60"
                 />
               </div>
             </div>
@@ -397,14 +364,14 @@ export default function LandingPage() {
             type="button"
             disabled={Boolean(loadingKey)}
             onClick={() => launchTrip()}
-            className="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-sm transition disabled:opacity-50"
+            className="w-full py-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-semibold text-sm transition disabled:opacity-50"
           >
-            {loadingKey === "custom" ? "Starting Cloud Watch..." : "Start Protected Commute →"}
+            {loadingKey === "custom" ? "Starting..." : "Start Protected Commute"}
           </button>
         </section>
       </main>
 
-      <footer className="border-t border-slate-900 py-4 text-center text-xs text-slate-500">
+      <footer className="py-5 text-center text-[11px] text-slate-600">
         © Geoapify | © OpenStreetMap contributors
       </footer>
     </div>

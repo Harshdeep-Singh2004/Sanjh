@@ -12,7 +12,6 @@ import {
   MessageCircle,
   Navigation,
   PhoneCall,
-  ShieldAlert,
   WifiOff,
 } from "lucide-react";
 import { completeTrip, getSafeHouses, getTrip, isApiConfigured, sendHeartbeat } from "../lib/api";
@@ -20,11 +19,11 @@ import { enqueuePing, flushQueuedPings, getQueuedPings } from "../lib/offlineQue
 import { findOfflineShelters } from "../lib/offlineShelters";
 
 const CORRIDOR_STOPS = [
-  { label: "IIT Ropar (Rupnagar)", lat: 30.9686, lon: 76.4733 },
+  { label: "IIT Ropar", lat: 30.9686, lon: 76.4733 },
   { label: "Morinda", lat: 30.7931, lon: 76.4956 },
   { label: "Bassi Pathana", lat: 30.6924, lon: 76.4041 },
   { label: "Sirhind", lat: 30.635, lon: 76.384 },
-  { label: "Patiala ISBT", lat: 30.3398, lon: 76.4017 },
+  { label: "Patiala", lat: 30.3398, lon: 76.4017 },
 ];
 
 export default function RidePage() {
@@ -41,7 +40,7 @@ export default function RidePage() {
   });
 
   const [status, setStatus] = useState(trip?.status || "ACTIVE");
-  const [statusReason, setStatusReason] = useState("Cloud monitoring active");
+  const [statusReason, setStatusReason] = useState("Cloud watching");
   const [visibilityM, setVisibilityM] = useState(trip?.weather?.visibility_m ?? 180);
   const [sunsetIst, setSunsetIst] = useState(trip?.weather?.sunset_ist || "17:25");
   const [isPostDusk, setIsPostDusk] = useState(trip?.weather?.is_post_dusk ?? true);
@@ -64,10 +63,8 @@ export default function RidePage() {
   const holdTimerRef = useRef(null);
   const wakeLockRef = useRef(null);
   const lastTapRef = useRef(0);
-
   const watchUrl = `${window.location.origin}/watch/${tripId}`;
 
-  // Hydrate trip from backend if available
   useEffect(() => {
     if (!tripId || !isApiConfigured()) return;
     getTrip(tripId)
@@ -83,7 +80,6 @@ export default function RidePage() {
       .catch(() => {});
   }, [tripId]);
 
-  // Read device battery where supported (Android Chrome)
   useEffect(() => {
     if (!navigator.getBattery) return;
     let mounted = true;
@@ -119,22 +115,21 @@ export default function RidePage() {
         if (!navigator.onLine) {
           const count = enqueuePing(tripId, payload);
           setQueuedCount(count);
-          setActionMsg(`Offline — queued ping #${count} locally`);
+          setActionMsg(`Offline · queued ping #${count}`);
           return null;
         }
-        // Local preview mode without backend URL
         if (payload.silent_escalation) {
           setStatus("ESCALATED");
-          setStatusReason("3-second silent escalation triggered (local preview)");
+          setStatusReason("Silent escalation sent");
         } else if (payload.is_post_dusk_override && payload.battery_pct < 15) {
           setStatus("LOW_BATTERY_ALERT");
-          setStatusReason("Post-dusk battery dropped below 15% (local preview)");
+          setStatusReason("Post-dusk battery <15%");
         } else if (payload.visibility_override_m < 200 && payload.speed_kmh <= 28) {
           setStatus("FOG_DELAY");
-          setStatusReason(`Slow on-route crawl in ${payload.visibility_override_m}m fog`);
+          setStatusReason(`Fog crawl (${payload.visibility_override_m}m)`);
         } else {
           setStatus("ACTIVE");
-          setStatusReason("On route (local preview)");
+          setStatusReason("On route");
         }
         return null;
       }
@@ -148,21 +143,20 @@ export default function RidePage() {
       } catch {
         const count = enqueuePing(tripId, payload);
         setQueuedCount(count);
-        setActionMsg(`Network issue — queued ping #${count} locally`);
+        setActionMsg(`Queued ping #${count} locally`);
         return null;
       }
     },
     [tripId, lat, lon, speedKmh, batteryPct, visibilityM, isPostDusk]
   );
 
-  // Online/offline listeners + auto-flush queued pings in timestamp order
   useEffect(() => {
     const handleOnline = async () => {
       setOnline(true);
       if (isApiConfigured() && tripId) {
         const { flushed } = await flushQueuedPings(tripId, sendHeartbeat);
         setQueuedCount(getQueuedPings(tripId).length);
-        if (flushed > 0) setActionMsg(`Reconnected — flushed ${flushed} queued ping(s)`);
+        if (flushed > 0) setActionMsg(`Flushed ${flushed} queued ping(s)`);
       }
     };
     const handleOffline = () => setOnline(false);
@@ -174,7 +168,6 @@ export default function RidePage() {
     };
   }, [tripId]);
 
-  // Screen Wake Lock in Stealth Mode
   useEffect(() => {
     if (!stealthMode) {
       if (wakeLockRef.current) {
@@ -211,13 +204,12 @@ export default function RidePage() {
       }
     }
     dispatchHeartbeat({ silent_escalation: true });
-    setActionMsg("Silent escalation sent to cloud & guardians");
+    setActionMsg("Silent escalation sent");
   };
 
   const handleStealthPointerDown = () => {
     const now = Date.now();
     if (now - lastTapRef.current < 320) {
-      // Double-tap exits Stealth Mode
       clearTimeout(holdTimerRef.current);
       setHolding(false);
       setStealthMode(false);
@@ -235,21 +227,11 @@ export default function RidePage() {
   };
 
   const handleFindSafeHouse = async () => {
-    setActionMsg("Finding nearest 24/7 safe havens...");
     const res = await getSafeHouses(lat, lon, tripId);
     if (res?.shelters?.length) {
       setShelters(res.shelters);
-      setActionMsg(
-        res.offline
-          ? "Offline fallback: showing nearest bundled 24/7 safe havens"
-          : "Updated nearest 24/7 safe havens"
-      );
+      setActionMsg(res.offline ? "Showing offline safe havens" : "Updated nearest safe havens");
     }
-  };
-
-  const handleNavigateShelter = (shelter) => {
-    dispatchHeartbeat({ safe_house_target: shelter });
-    setActionMsg(`Heading to ${shelter.name} — shared with guardians`);
   };
 
   const handleSimulateBatteryDrop = async () => {
@@ -268,17 +250,17 @@ export default function RidePage() {
       }
     }
     setStatus("COMPLETED");
-    setStatusReason("Safe arrival confirmed");
-    setActionMsg("Trip closed safely. Guardians can see you arrived.");
+    setStatusReason("Arrived safely");
+    setActionMsg("Trip closed safely");
   };
 
   const guardians = trip?.guardians || [];
   const g1 = guardians[0] || { name: "Guardian 1" };
   const g2 = guardians[1] || { name: "Guardian 2" };
-  const buildWhatsAppLink = (guardianName) => {
-    const text = `Hi ${guardianName}, I'm commuting via Sanjh. Track my live route & safe havens here (no login needed): ${watchUrl}`;
-    return `https://wa.me/?text=${encodeURIComponent(text)}`;
-  };
+  const buildWhatsAppLink = (name) =>
+    `https://wa.me/?text=${encodeURIComponent(
+      `Hi ${name}, track my live Sanjh route here: ${watchUrl}`
+    )}`;
 
   if (stealthMode) {
     return (
@@ -291,14 +273,12 @@ export default function RidePage() {
           flickerCue ? "opacity-40" : "opacity-100"
         }`}
       >
-        <div className="text-center space-y-3 pointer-events-none">
-          <div className="h-2.5 w-2.5 rounded-full bg-emerald-500/50 mx-auto" />
-          <p className="text-xs text-slate-600 tracking-wide">
-            {holding ? "Hold 3s for silent escalation..." : "Stealth OLED Mode · Cloud Watching"}
+        <div className="text-center space-y-2 pointer-events-none">
+          <div className="h-2 w-2 rounded-full bg-emerald-500/50 mx-auto" />
+          <p className="text-xs text-slate-600">
+            {holding ? "Hold 3s for silent alert..." : "Stealth Mode · Cloud Watching"}
           </p>
-          <p className="text-[11px] text-slate-700">
-            Hold 3s anywhere for silent alert · Double-tap to exit
-          </p>
+          <p className="text-[11px] text-slate-700">Hold 3s to alert · Double-tap to exit</p>
         </div>
       </div>
     );
@@ -306,164 +286,157 @@ export default function RidePage() {
 
   return (
     <div className="min-h-screen bg-[#050608] text-slate-100 flex flex-col">
-      {/* Top Bar */}
-      <header className="border-b border-slate-800/80 bg-[#080a0f]">
-        <div className="max-w-2xl mx-auto px-4 py-3.5 flex items-center justify-between gap-2">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="font-semibold text-base">Sanjh Ride</span>
-              <span className="text-[11px] px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">
-                {status}
-              </span>
-            </div>
-            <p className="text-xs text-slate-400 mt-0.5">{statusReason}</p>
-          </div>
+      <header className="max-w-xl w-full mx-auto px-5 pt-6 pb-4 flex items-center justify-between gap-2">
+        <div>
           <div className="flex items-center gap-2">
-            <span className="text-[11px] px-2.5 py-1 rounded-full bg-slate-900 border border-slate-800 text-slate-300 flex items-center gap-1">
-              <CloudFog className="h-3.5 w-3.5 text-amber-400" />
-              {visibilityM}m · Dusk {sunsetIst}
+            <span className="text-base font-semibold">Sanjh</span>
+            <span className="text-[11px] px-2 py-0.5 rounded-full bg-white/5 border border-white/10 text-amber-300">
+              {status}
             </span>
-            <button
-              type="button"
-              onClick={() => setStealthMode(true)}
-              className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-medium flex items-center gap-1.5"
-            >
-              <EyeOff className="h-3.5 w-3.5" />
-              Stealth
-            </button>
           </div>
+          <p className="text-xs text-slate-500 mt-0.5">{statusReason}</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="text-[11px] text-slate-400 flex items-center gap-1">
+            <CloudFog className="h-3.5 w-3.5 text-amber-400" />
+            {visibilityM}m · {sunsetIst}
+          </span>
+          <button
+            type="button"
+            onClick={() => setStealthMode(true)}
+            className="px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs flex items-center gap-1.5"
+          >
+            <EyeOff className="h-3.5 w-3.5" />
+            Stealth
+          </button>
         </div>
       </header>
 
-      <main className="flex-1 max-w-2xl w-full mx-auto px-4 py-5 space-y-4">
+      <main className="flex-1 max-w-xl w-full mx-auto px-5 pb-10 space-y-4">
         {!online && (
-          <div className="p-3 rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-200 text-xs flex items-center gap-2">
+          <div className="p-3 rounded-xl border border-amber-500/30 bg-amber-500/10 text-amber-200 text-xs flex items-center gap-2">
             <WifiOff className="h-4 w-4 shrink-0" />
-            <span>
-              Offline mode — GPS pings are queued locally ({queuedCount} pending) and will flush on reconnect.
-            </span>
+            Offline · {queuedCount} ping(s) queued
           </div>
         )}
 
         {actionMsg && (
-          <div className="p-3 rounded-xl border border-sky-500/30 bg-sky-500/10 text-sky-200 text-xs">
+          <div className="px-3.5 py-2.5 rounded-xl border border-white/10 bg-white/[0.03] text-xs text-slate-300">
             {actionMsg}
           </div>
         )}
 
-        {/* Side-by-side WhatsApp Share Buttons */}
+        {/* WhatsApp Share */}
         <div className="grid grid-cols-2 gap-2.5">
           <a
             href={buildWhatsAppLink(g1.name)}
             target="_blank"
             rel="noreferrer"
-            className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-200 text-xs font-medium"
+            className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl border border-emerald-500/25 bg-emerald-500/10 hover:bg-emerald-500/15 text-emerald-200 text-xs font-medium"
           >
-            <MessageCircle className="h-4 w-4 shrink-0" />
+            <MessageCircle className="h-3.5 w-3.5 shrink-0" />
             <span className="truncate">WhatsApp {g1.name}</span>
           </a>
           <a
             href={buildWhatsAppLink(g2.name)}
             target="_blank"
             rel="noreferrer"
-            className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-200 text-xs font-medium"
+            className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl border border-emerald-500/25 bg-emerald-500/10 hover:bg-emerald-500/15 text-emerald-200 text-xs font-medium"
           >
-            <MessageCircle className="h-4 w-4 shrink-0" />
+            <MessageCircle className="h-3.5 w-3.5 shrink-0" />
             <span className="truncate">WhatsApp {g2.name}</span>
           </a>
         </div>
 
-        {/* Direct Emergency Row */}
+        {/* Emergency Row */}
         <div className="grid grid-cols-2 gap-2.5">
           <button
             type="button"
             onClick={handleFindSafeHouse}
-            className="flex items-center justify-center gap-2 py-3 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs"
+            className="flex items-center justify-center gap-2 py-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-semibold text-xs"
           >
             <MapPin className="h-4 w-4" />
             Find Safe House
           </button>
           <a
             href="tel:112"
-            className="flex items-center justify-center gap-2 py-3 px-3 rounded-xl bg-rose-600/20 hover:bg-rose-600/30 border border-rose-500/40 text-rose-200 font-semibold text-xs"
+            className="flex items-center justify-center gap-2 py-3 rounded-xl border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 text-rose-200 font-semibold text-xs"
           >
             <PhoneCall className="h-4 w-4" />
             Call 112
           </a>
         </div>
 
-        {/* Cold Battery Drop Button + Guardian Link */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        {/* Cold Battery Drop + Guardian Dashboard */}
+        <div className="grid grid-cols-2 gap-2.5">
           <button
             type="button"
             onClick={handleSimulateBatteryDrop}
-            className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-200 text-xs font-medium"
+            className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl border border-white/10 bg-white/[0.02] hover:bg-white/[0.05] text-xs text-slate-300"
           >
-            <BatteryWarning className="h-4 w-4" />
-            Simulate Cold Battery Drop (&lt;15%)
+            <BatteryWarning className="h-3.5 w-3.5 text-rose-400" />
+            Battery &lt;15%
           </button>
           <Link
             to={`/watch/${tripId}`}
-            className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-[#0b0e14] hover:bg-slate-900 border border-slate-800 text-slate-200 text-xs font-medium"
+            className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl border border-white/10 bg-white/[0.02] hover:bg-white/[0.05] text-xs text-slate-300"
           >
-            <ExternalLink className="h-4 w-4 text-amber-400" />
-            Open Guardian Dashboard
+            <ExternalLink className="h-3.5 w-3.5 text-amber-400" />
+            Guardian View
           </Link>
         </div>
 
-        {/* Shared Nearest 24/7 Safe Havens */}
-        <section className="rounded-2xl border border-slate-800 bg-[#0b0e14] p-4 space-y-3">
-          <div className="flex items-center justify-between">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-              Shared 24/7 Safe Havens (Visible to Guardians)
-            </h2>
-            <span className="text-[11px] text-slate-500">Battery: {batteryPct}%</span>
+        {/* Nearest 24/7 Safe Havens */}
+        <section className="rounded-2xl border border-white/10 bg-white/[0.02] p-4 space-y-2.5">
+          <div className="flex items-center justify-between text-[11px] text-slate-400">
+            <span className="uppercase tracking-wider">Nearest 24/7 Safe Havens</span>
+            <span>{batteryPct}% battery</span>
           </div>
-          <div className="space-y-2.5">
+          <div className="space-y-2">
             {shelters.slice(0, 3).map((s) => (
               <div
                 key={s.id}
-                className="p-3 rounded-xl border border-slate-800 bg-[#06080c] flex items-center justify-between gap-3"
+                className="p-3 rounded-xl bg-black/40 border border-white/5 flex items-center justify-between gap-3"
               >
                 <div className="min-w-0">
-                  <div className="text-sm font-medium truncate">{s.name}</div>
-                  <div className="text-xs text-slate-400 truncate">
-                    {s.category} · {s.distance_km} km · {s.address}
+                  <div className="text-xs font-medium text-slate-100 truncate">{s.name}</div>
+                  <div className="text-[11px] text-slate-500 truncate">
+                    {s.category} · {s.distance_km} km
                   </div>
                 </div>
                 <a
                   href={s.maps_url}
                   target="_blank"
                   rel="noreferrer"
-                  onClick={() => handleNavigateShelter(s)}
-                  className="shrink-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-sky-200 text-xs font-medium"
+                  onClick={() => {
+                    dispatchHeartbeat({ safe_house_target: s });
+                    setActionMsg(`Heading to ${s.name}`);
+                  }}
+                  className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-xs text-sky-200"
                 >
-                  <Navigation className="h-3.5 w-3.5" />
-                  Navigate Now
+                  <Navigation className="h-3 w-3" />
+                  Walk
                 </a>
               </div>
             ))}
           </div>
         </section>
 
-        {/* Collapsible Corridor / Fog / Dusk Scrubber for Demo & Testing */}
-        <section className="rounded-2xl border border-slate-800 bg-[#0b0e14] overflow-hidden">
+        {/* Collapsible Simulator */}
+        <section className="rounded-2xl border border-white/10 bg-white/[0.02] overflow-hidden">
           <button
             type="button"
             onClick={() => setScrubberOpen((v) => !v)}
-            className="w-full px-4 py-3 flex items-center justify-between text-xs font-medium text-slate-300 hover:bg-slate-900/50"
+            className="w-full px-4 py-2.5 flex items-center justify-between text-xs text-slate-400 hover:text-slate-200"
           >
-            <span className="flex items-center gap-2">
-              <ShieldAlert className="h-4 w-4 text-amber-400" />
-              Corridor &amp; Weather Simulator (Rupnagar → Sirhind → Patiala)
-            </span>
+            <span>Corridor &amp; Fog Simulator</span>
             {scrubberOpen ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
           </button>
           {scrubberOpen && (
-            <div className="px-4 pb-4 pt-2 border-t border-slate-800/80 space-y-3 text-xs">
+            <div className="px-4 pb-4 pt-2 border-t border-white/5 space-y-3 text-xs">
               <div>
                 <label className="block text-slate-400 mb-1">
-                  Corridor Position: <strong className="text-slate-200">{CORRIDOR_STOPS[stopIndex].label}</strong>
+                  Stop: <span className="text-slate-200">{CORRIDOR_STOPS[stopIndex].label}</span>
                 </label>
                 <input
                   type="range"
@@ -504,35 +477,34 @@ export default function RidePage() {
                   />
                 </div>
               </div>
-              <div className="flex items-center justify-between gap-2">
-                <label className="flex items-center gap-2 text-slate-300">
+              <div className="flex items-center justify-between">
+                <label className="flex items-center gap-2 text-slate-400">
                   <input
                     type="checkbox"
                     checked={isPostDusk}
                     onChange={(e) => setIsPostDusk(e.target.checked)}
                     className="accent-amber-400"
                   />
-                  Post-Dusk (after {sunsetIst} IST)
+                  Post-Dusk
                 </label>
                 <button
                   type="button"
                   onClick={() => dispatchHeartbeat()}
-                  className="px-3 py-1.5 rounded-lg bg-amber-500 text-slate-950 font-semibold"
+                  className="px-3 py-1.5 rounded-lg bg-amber-400 text-slate-950 font-semibold"
                 >
-                  Send Heartbeat
+                  Send Ping
                 </button>
               </div>
             </div>
           )}
         </section>
 
-        {/* Bottom Safe Arrival Button */}
         <button
           type="button"
           onClick={handleCompleteTrip}
-          className="w-full py-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-sm flex items-center justify-center gap-2"
+          className="w-full py-3.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-semibold text-sm flex items-center justify-center gap-2"
         >
-          <CheckCircle2 className="h-5 w-5" />
+          <CheckCircle2 className="h-4 w-4" />
           I&apos;ve Reached Safely
         </button>
       </main>

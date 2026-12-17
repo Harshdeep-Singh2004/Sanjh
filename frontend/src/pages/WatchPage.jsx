@@ -25,27 +25,27 @@ import { buildGoogleMapsWalkingUrl } from "../lib/offlineShelters";
 const STATUS_STYLES = {
   ACTIVE: {
     label: "On Route · Clear",
-    classes: "border-emerald-500/40 bg-emerald-500/15 text-emerald-200",
+    classes: "border-emerald-500/30 bg-emerald-500/10 text-emerald-200",
   },
   FOG_DELAY: {
     label: "Delayed by Dense Fog",
-    classes: "border-amber-500/40 bg-amber-500/15 text-amber-200",
+    classes: "border-amber-500/30 bg-amber-500/10 text-amber-200",
   },
   CHECK_IN_ARMED: {
     label: "Off-Route Check-In",
-    classes: "border-orange-500/40 bg-orange-500/15 text-orange-200",
+    classes: "border-orange-500/30 bg-orange-500/10 text-orange-200",
   },
   LOW_BATTERY_ALERT: {
     label: "Low Battery Pre-Alert",
-    classes: "border-rose-500/40 bg-rose-500/15 text-rose-200",
+    classes: "border-rose-500/30 bg-rose-500/10 text-rose-200",
   },
   ESCALATED: {
     label: "Escalation Triggered",
-    classes: "border-red-500/50 bg-red-500/20 text-red-200",
+    classes: "border-red-500/40 bg-red-500/15 text-red-200",
   },
   COMPLETED: {
     label: "Arrived Safely",
-    classes: "border-emerald-500/50 bg-emerald-500/20 text-emerald-200",
+    classes: "border-emerald-500/40 bg-emerald-500/15 text-emerald-200",
   },
 };
 
@@ -141,25 +141,22 @@ export default function WatchPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#050608] text-slate-300 flex items-center justify-center text-sm">
-        Loading guardian dashboard...
+      <div className="min-h-screen bg-[#050608] text-slate-400 flex items-center justify-center text-sm">
+        Loading...
       </div>
     );
   }
 
   if (notFound || !trip) {
     return (
-      <div className="min-h-screen bg-[#050608] text-slate-100 flex flex-col items-center justify-center p-6 text-center space-y-4">
-        <AlertTriangle className="h-10 w-10 text-amber-400" />
-        <h1 className="text-lg font-semibold">Trip Not Found or Expired</h1>
-        <p className="text-sm text-slate-400 max-w-sm">
-          This Sanjh tracking link ({tripId}) has expired or does not exist.
-        </p>
+      <div className="min-h-screen bg-[#050608] text-slate-100 flex flex-col items-center justify-center p-6 text-center space-y-3">
+        <AlertTriangle className="h-8 w-8 text-amber-400" />
+        <h1 className="text-base font-semibold">Trip Not Found or Expired</h1>
         <Link
           to="/"
-          className="px-4 py-2 rounded-xl bg-amber-500 text-slate-950 font-semibold text-sm"
+          className="px-4 py-2 rounded-xl bg-amber-400 text-slate-950 font-semibold text-xs"
         >
-          Back to Sanjh Home
+          Back to Sanjh
         </Link>
       </div>
     );
@@ -184,54 +181,47 @@ export default function WatchPage() {
 
   return (
     <div className="min-h-screen bg-[#050608] text-slate-100 flex flex-col">
-      <header className="border-b border-slate-800/80 bg-[#080a0f]">
-        <div className="max-w-3xl mx-auto px-4 py-3.5 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <ShieldCheck className="h-5 w-5 text-amber-400" />
-            <div>
-              <h1 className="text-sm font-semibold">
-                {trip.traveler_name || "Traveler"} → {trip.destination || "Patiala"}
-              </h1>
-              <p className="text-[11px] text-slate-400">
-                Zero-login Guardian Watch · Mode: {trip.mode || "two_wheeler"}
-              </p>
-            </div>
+      <header className="max-w-2xl w-full mx-auto px-5 pt-6 pb-4 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5">
+          <ShieldCheck className="h-5 w-5 text-amber-400" />
+          <div>
+            <h1 className="text-sm font-semibold">
+              {trip.traveler_name || "Traveler"} → {trip.destination || "Patiala"}
+            </h1>
+            <p className="text-[11px] text-slate-500">
+              Guardian Watch · {trip.mode || "two_wheeler"}
+            </p>
           </div>
-          <button
-            type="button"
-            onClick={fetchTrip}
-            className="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-xs text-slate-300 flex items-center gap-1"
-          >
-            <RefreshCw className="h-3.5 w-3.5" />
-            Live
-          </button>
         </div>
+        <button
+          type="button"
+          onClick={fetchTrip}
+          className="px-2.5 py-1.5 rounded-xl bg-white/5 border border-white/10 text-xs text-slate-300 flex items-center gap-1"
+        >
+          <RefreshCw className="h-3 w-3" />
+          Live
+        </button>
       </header>
 
-      <main className="flex-1 max-w-3xl w-full mx-auto px-4 py-5 space-y-4">
-        {/* Status Banner */}
+      <main className="flex-1 max-w-2xl w-full mx-auto px-5 pb-10 space-y-4">
         <div className={`p-4 rounded-2xl border ${statusMeta.classes}`}>
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-base font-semibold">{statusMeta.label}</span>
-            <span className="text-xs opacity-80">{trip.status}</span>
+          <div className="flex items-center justify-between">
+            <span className="text-sm font-semibold">{statusMeta.label}</span>
+            <span className="text-[11px] opacity-75">{trip.status}</span>
           </div>
           {trip.status_reason && (
-            <p className="text-xs mt-1 opacity-90">{trip.status_reason}</p>
+            <p className="text-xs mt-1 opacity-85">{trip.status_reason}</p>
           )}
         </div>
 
-        {/* Emergency Situation Briefing Card + 2-Guardian Alerted Badge */}
         {trip.briefing && (
-          <section className="rounded-2xl border border-rose-500/40 bg-[#120b0f] p-4 space-y-2.5">
+          <section className="rounded-2xl border border-rose-500/30 bg-rose-500/[0.06] p-4 space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-xs font-semibold uppercase tracking-wider text-rose-300">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-rose-300">
                 Emergency Situation Briefing
-              </h2>
-              <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-rose-500/20 border border-rose-500/40 text-rose-200">
-                Alerted:{" "}
-                {guardians.length
-                  ? guardians.map((g) => g.name).join(" & ")
-                  : "2 Guardians"}
+              </span>
+              <span className="text-[11px] px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-200">
+                Alerted: {guardians.length ? guardians.map((g) => g.name).join(" & ") : "2 Guardians"}
               </span>
             </div>
             <pre className="whitespace-pre-wrap font-sans text-xs text-slate-200 leading-relaxed">
@@ -240,17 +230,16 @@ export default function WatchPage() {
           </section>
         )}
 
-        {/* Dark Leaflet + OpenStreetMap Map */}
-        <section className="rounded-2xl border border-slate-800 overflow-hidden bg-[#0b0e14]">
-          <div className="h-72 w-full">
+        <section className="rounded-2xl border border-white/10 overflow-hidden bg-white/[0.02]">
+          <div className="h-64 w-full">
             <MapContainer
               center={[lat, lon]}
               zoom={12}
               scrollWheelZoom={false}
-              className="h-full w-full"
+              className="h-full w-full dark-map-tiles"
             >
               <TileLayer
-                url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
+                url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
                 attribution="© Geoapify | © OpenStreetMap contributors"
               />
               {trailCoords.length > 1 && (
@@ -258,7 +247,7 @@ export default function WatchPage() {
               )}
               <CircleMarker
                 center={[lat, lon]}
-                radius={9}
+                radius={8}
                 pathOptions={{ color: "#38bdf8", fillColor: "#38bdf8", fillOpacity: 0.9 }}
               >
                 <Popup>
@@ -272,7 +261,7 @@ export default function WatchPage() {
                   <CircleMarker
                     key={s.id}
                     center={[Number(s.lat), Number(s.lon)]}
-                    radius={isTarget ? 9 : 6}
+                    radius={isTarget ? 8 : 5}
                     pathOptions={{
                       color: isTarget ? "#10b981" : "#a78bfa",
                       fillColor: isTarget ? "#10b981" : "#a78bfa",
@@ -287,79 +276,75 @@ export default function WatchPage() {
               })}
             </MapContainer>
           </div>
-          <div className="px-3 py-2 text-[11px] text-slate-400 border-t border-slate-800 flex items-center justify-between">
-            <span>
-              {target ? `Heading toward: ${target.name}` : "Showing live trail & nearest 24/7 safe havens"}
-            </span>
+          <div className="px-3.5 py-2 text-[11px] text-slate-500 flex items-center justify-between">
+            <span>{target ? `Heading to: ${target.name}` : "Live pin & 24/7 safe havens"}</span>
             <span>© Geoapify | © OpenStreetMap contributors</span>
           </div>
         </section>
 
-        {/* 2x2 Telemetry Grid */}
-        <section className="grid grid-cols-2 gap-3">
+        <section className="grid grid-cols-2 gap-2.5">
           <div
-            className={`p-3.5 rounded-xl border ${
+            className={`p-3.5 rounded-2xl border ${
               batteryLow
-                ? "border-rose-500/50 bg-rose-500/10 text-rose-200"
-                : "border-slate-800 bg-[#0b0e14]"
+                ? "border-rose-500/40 bg-rose-500/10 text-rose-200"
+                : "border-white/10 bg-white/[0.02]"
             }`}
           >
-            <div className="flex items-center gap-1.5 text-xs text-slate-400">
+            <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
               <Battery className="h-3.5 w-3.5" />
               Battery
             </div>
-            <div className="text-lg font-semibold mt-1">{batteryPct}%</div>
+            <div className="text-lg font-semibold mt-0.5">{batteryPct}%</div>
           </div>
 
-          <div className="p-3.5 rounded-xl border border-slate-800 bg-[#0b0e14]">
-            <div className="flex items-center gap-1.5 text-xs text-slate-400">
+          <div className="p-3.5 rounded-2xl border border-white/10 bg-white/[0.02]">
+            <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
               <Clock className="h-3.5 w-3.5" />
               Last Ping
             </div>
-            <div className="text-lg font-semibold mt-1">{formatLastPing(trip.last_ping_at)}</div>
+            <div className="text-lg font-semibold mt-0.5">{formatLastPing(trip.last_ping_at)}</div>
           </div>
 
-          <div className="p-3.5 rounded-xl border border-slate-800 bg-[#0b0e14]">
-            <div className="flex items-center gap-1.5 text-xs text-slate-400">
+          <div className="p-3.5 rounded-2xl border border-white/10 bg-white/[0.02]">
+            <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
               <CloudFog className="h-3.5 w-3.5" />
               Visibility
             </div>
-            <div className="text-lg font-semibold mt-1">{trip.visibility_m ?? 180}m</div>
+            <div className="text-lg font-semibold mt-0.5">{trip.visibility_m ?? 180}m</div>
           </div>
 
-          <div className="p-3.5 rounded-xl border border-slate-800 bg-[#0b0e14]">
-            <div className="flex items-center gap-1.5 text-xs text-slate-400">
+          <div className="p-3.5 rounded-2xl border border-white/10 bg-white/[0.02]">
+            <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
               <Timer className="h-3.5 w-3.5" />
               ETA
             </div>
-            <div className="text-lg font-semibold mt-1">{trip.eta_minutes ?? 45} min</div>
+            <div className="text-lg font-semibold mt-0.5">{trip.eta_minutes ?? 45} min</div>
           </div>
         </section>
 
-        {/* Bottom Guardian Actions */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+        <div className="grid grid-cols-3 gap-2">
           <a
             href={travelerTel}
-            className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-medium"
+            className="flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl border border-white/10 bg-white/[0.03] hover:bg-white/[0.06] text-xs"
           >
-            <PhoneCall className="h-4 w-4 text-emerald-400" />
-            Call Traveler
+            <PhoneCall className="h-3.5 w-3.5 text-emerald-400" />
+            Traveler
           </a>
           <a
             href={otherGuardian}
-            className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-medium"
+            className="flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl border border-white/10 bg-white/[0.03] hover:bg-white/[0.06] text-xs"
           >
-            <PhoneCall className="h-4 w-4 text-sky-400" />
-            Call Other Guardian
+            <PhoneCall className="h-3.5 w-3.5 text-sky-400" />
+            Guardian
           </a>
           <a
             href={lastPinUrl}
             target="_blank"
             rel="noreferrer"
-            className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-sky-200 text-xs font-medium"
+            className="flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl border border-white/10 bg-white/[0.03] hover:bg-white/[0.06] text-xs text-sky-200"
           >
-            <Navigation className="h-4 w-4" />
-            Navigate to Last Pin
+            <Navigation className="h-3.5 w-3.5" />
+            Last Pin
           </a>
         </div>
 
@@ -368,9 +353,9 @@ export default function WatchPage() {
             type="button"
             disabled={confirming}
             onClick={handleConfirmSafeArrival}
-            className="w-full py-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-sm flex items-center justify-center gap-2 disabled:opacity-50"
+            className="w-full py-3.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-semibold text-sm flex items-center justify-center gap-2 disabled:opacity-50"
           >
-            <CheckCircle2 className="h-5 w-5" />
+            <CheckCircle2 className="h-4 w-4" />
             {confirming ? "Confirming..." : "Confirm Safe Arrival"}
           </button>
         )}
