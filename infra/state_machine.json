@@ -1,0 +1,94 @@
+{
+  "Comment": "Sanjh (साँझ) Winter Commute Safety State Machine — waitForTaskToken callback loop",
+  "StartAt": "WaitForHeartbeat",
+  "States": {
+    "WaitForHeartbeat": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke.waitForTaskToken",
+      "TimeoutSecondsPath": "$.timeout_seconds",
+      "Parameters": {
+        "FunctionName": "${StoreTokenFunctionArn}",
+        "Payload": {
+          "trip_id.$": "$.trip_id",
+          "task_token.$": "$$.Task.Token"
+        }
+      },
+      "Catch": [
+        {
+          "ErrorEquals": ["States.Timeout"],
+          "ResultPath": "$.timeout_error",
+          "Next": "DeadZoneTimeout"
+        }
+      ],
+      "Next": "CheckHeartbeatEvent"
+    },
+    "CheckHeartbeatEvent": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Variable": "$.event",
+          "StringEquals": "HEARTBEAT",
+          "Next": "ResetTripInput"
+        },
+        {
+          "Variable": "$.event",
+          "StringEquals": "COMPLETED",
+          "Next": "TripCompleted"
+        },
+        {
+          "Variable": "$.event",
+          "StringEquals": "LOW_BATTERY",
+          "Next": "EscalateWithBedrock"
+        },
+        {
+          "Variable": "$.event",
+          "StringEquals": "SILENT_ESCALATION",
+          "Next": "EscalateWithBedrock"
+        }
+      ],
+      "Default": "EscalateWithBedrock"
+    },
+    "ResetTripInput": {
+      "Type": "Pass",
+      "Parameters": {
+        "trip_id.$": "$.trip_id",
+        "timeout_seconds.$": "$.timeout_seconds"
+      },
+      "Next": "WaitForHeartbeat"
+    },
+    "DeadZoneTimeout": {
+      "Type": "Pass",
+      "Parameters": {
+        "trip_id.$": "$.trip_id",
+        "event": "DEAD_ZONE_TIMEOUT"
+      },
+      "Next": "EscalateWithBedrock"
+    },
+    "EscalateWithBedrock": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "${EscalationFunctionArn}",
+        "Payload.$": "$"
+      },
+      "OutputPath": "$.Payload",
+      "Next": "NotifyGuardian"
+    },
+    "NotifyGuardian": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::sns:publish",
+      "Parameters": {
+        "TopicArn": "${SnsTopicArn}",
+        "Subject.$": "$.sns_subject",
+        "Message.$": "$.sns_message"
+      },
+      "Next": "TripEscalated"
+    },
+    "TripEscalated": {
+      "Type": "Succeed"
+    },
+    "TripCompleted": {
+      "Type": "Succeed"
+    }
+  }
+}
