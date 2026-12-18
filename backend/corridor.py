@@ -111,6 +111,34 @@ def compute_battery_drop_rate(
     return round(max(0.0, drop / elapsed_min), 2)
 
 
+def build_trip_route_config(
+    trip: dict[str, Any],
+) -> tuple[list[tuple[float, float]] | None, float | None, bool]:
+    """Return (waypoints, off_route_threshold_m, skip_corridor_check) for a trip."""
+    mode = str(trip.get("mode") or "two_wheeler")
+    cfg = MODE_CONFIG.get(mode, MODE_CONFIG["two_wheeler"])
+    base_threshold = float(cfg["off_route_m"])
+
+    if trip.get("demo_preset"):
+        return (CORRIDOR_WAYPOINTS, base_threshold, False)
+
+    s_lat = trip.get("start_lat")
+    s_lon = trip.get("start_lon")
+    d_lat = trip.get("dest_lat")
+    d_lon = trip.get("dest_lon")
+
+    if s_lat is not None and s_lon is not None and d_lat is not None and d_lon is not None:
+        s_lat_f, s_lon_f = float(s_lat), float(s_lon)
+        d_lat_f, d_lon_f = float(d_lat), float(d_lon)
+        total_dist_m = haversine_m(s_lat_f, s_lon_f, d_lat_f, d_lon_f)
+        # Allow realistic road curvature (20% of trip length, capped at 3 km) on custom routes.
+        dynamic_threshold = max(base_threshold, min(3000.0, total_dist_m * 0.20))
+        return ([(s_lat_f, s_lon_f), (d_lat_f, d_lon_f)], round(dynamic_threshold, 1), False)
+
+    # Custom trip without destination coordinates: skip corridor check to avoid false alarms.
+    return (None, base_threshold, True)
+
+
 def classify_heartbeat(
     *,
     mode: str = "two_wheeler",
@@ -122,12 +150,14 @@ def classify_heartbeat(
     battery_pct: float,
     silent_escalation: bool = False,
     off_route_threshold_m: float | None = None,
+    route_waypoints: list[tuple[float, float]] | None = None,
+    skip_corridor_check: bool = False,
 ) -> tuple[str, str, str, float]:
     """Classify a heartbeat into (status, callback_event, reason, deviation_m)."""
     cfg = MODE_CONFIG.get(mode, MODE_CONFIG["two_wheeler"])
-    deviation_m = corridor_deviation_m(lat, lon)
+    deviation_m = 0.0 if skip_corridor_check else corridor_deviation_m(lat, lon, waypoints=route_waypoints)
     max_deviation = float(off_route_threshold_m or cfg["off_route_m"])
-    is_off_route = deviation_m > max_deviation
+    is_off_route = (not skip_corridor_check) and (deviation_m > max_deviation)
     is_dense_fog = visibility_m < 200.0
 
     if silent_escalation:

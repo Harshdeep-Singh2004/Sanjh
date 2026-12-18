@@ -316,3 +316,49 @@ def test_10_two_guardians_public_read_and_guardian_complete(aws_env):
     assert comp_data["status"] == "COMPLETED"
     assert comp_data["completed_by"] == "Hostel Friend"
     mock_sfn.send_task_success.assert_called_once()
+
+
+def test_11_custom_route_corridor_no_false_offroute():
+    # Chandigarh -> Mohali custom route should NOT compare against Rupnagar-Patiala.
+    trip = {
+        "mode": "two_wheeler",
+        "start_lat": 30.7333,
+        "start_lon": 76.7794,
+        "dest_lat": 30.7046,
+        "dest_lon": 76.7179,
+    }
+    waypoints, threshold_m, skip = corridor.build_trip_route_config(trip)
+    assert skip is False
+    assert waypoints is not None
+
+    # Midpoint on Chandigarh-Mohali route in dense fog -> FOG_DELAY, NOT CHECK_IN_ARMED
+    st_on, ev_on, _, dev_on = corridor.classify_heartbeat(
+        mode="two_wheeler",
+        lat=30.7190,
+        lon=76.7486,
+        speed_kmh=12.0,
+        visibility_m=120.0,
+        is_post_dusk=True,
+        battery_pct=70.0,
+        off_route_threshold_m=threshold_m,
+        route_waypoints=waypoints,
+        skip_corridor_check=skip,
+    )
+    assert (st_on, ev_on) == ("FOG_DELAY", "HEARTBEAT")
+    assert dev_on < 200.0
+
+    # Far off the Chandigarh-Mohali route in fog -> CHECK_IN_ARMED
+    st_off, ev_off, _, dev_off = corridor.classify_heartbeat(
+        mode="two_wheeler",
+        lat=30.7800,
+        lon=76.8500,
+        speed_kmh=0.0,
+        visibility_m=120.0,
+        is_post_dusk=True,
+        battery_pct=70.0,
+        off_route_threshold_m=threshold_m,
+        route_waypoints=waypoints,
+        skip_corridor_check=skip,
+    )
+    assert (st_off, ev_off) == ("CHECK_IN_ARMED", "HEARTBEAT")
+    assert dev_off > threshold_m

@@ -8,8 +8,16 @@ import os
 import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
+
+IST = timezone(timedelta(hours=5, minutes=30))
+EMERGENCY_PHONE_BY_CATEGORY = {
+    "police": "112",
+    "hospital": "108",
+    "fire_station": "101",
+}
 
 GEOAPIFY_PLACES_URL = "https://api.geoapify.com/v2/places"
 DEFAULT_CATEGORIES = (
@@ -74,6 +82,20 @@ def _load_fallback_shelters() -> list[dict[str, Any]]:
         return json.load(f)
 
 
+def _resolve_hours_label(category: str, raw_hours: str) -> tuple[str, bool]:
+    hours = raw_hours.strip()
+    if hours:
+        return (hours, hours == "24/7")
+    if category in {"police", "hospital", "fire_station"}:
+        return ("24/7 Emergency", True)
+    if category in {"fuel", "transit"}:
+        return ("Likely 24/7", True)
+    hour_ist = datetime.now(IST).hour
+    if 7 <= hour_ist < 22:
+        return ("Open daytime (confirm on Maps)", False)
+    return ("Late-night hours unverified", False)
+
+
 def _format_shelter(
     item_id: str,
     name: str,
@@ -88,13 +110,17 @@ def _format_shelter(
     opening_hours: str = "",
 ) -> dict[str, Any]:
     dist_m = round(haversine_m(origin_lat, origin_lon, lat, lon))
+    hours_label, is_24_7 = _resolve_hours_label(category, opening_hours)
+    emergency_phone = EMERGENCY_PHONE_BY_CATEGORY.get(category, "")
     return {
         "id": item_id,
         "name": name,
         "category": category,
         "address": address,
         "phone": phone,
-        "opening_hours": opening_hours or "24/7 / Check local",
+        "emergency_phone": emergency_phone,
+        "opening_hours": hours_label,
+        "is_24_7": is_24_7,
         "lat": round(lat, 6),
         "lon": round(lon, 6),
         "distance_m": dist_m,
@@ -146,7 +172,15 @@ def _query_geoapify(
         place_id = str(props.get("place_id") or f"geoapify-{idx}")
         contact = props.get("contact") or {}
         raw_ds = (props.get("datasource") or {}).get("raw") or {}
-        phone = str(contact.get("phone") or raw_ds.get("phone") or raw_ds.get("contact:phone") or "").strip()
+        phone = str(
+            contact.get("phone")
+            or contact.get("mobile")
+            or raw_ds.get("phone")
+            or raw_ds.get("contact:phone")
+            or raw_ds.get("contact:mobile")
+            or raw_ds.get("mobile")
+            or ""
+        ).strip()
         opening_hours = str(props.get("opening_hours") or raw_ds.get("opening_hours") or "").strip()
         results.append(
             _format_shelter(
@@ -213,5 +247,10 @@ def find_nearest_shelters(
             for item in fallback_items
         ]
 
-    shelters.sort(key=lambda s: s["distance_m"])
+    # Prioritize 24/7 & emergency-verified places late at night, then sort by distance
+    is_night = datetime.now(IST).hour >= 21 or datetime.now(IST).hour < 6
+    if is_night:
+        shelters.sort(key=lambda s: (0 if s.get("is_24_7") else 1, s["distance_m"]))
+    else:
+        shelters.sort(key=lambda s: s["distance_m"])
     return shelters[:limit]

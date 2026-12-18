@@ -13,6 +13,7 @@ import boto3
 from botocore.exceptions import ClientError
 
 from backend.corridor import (
+    build_trip_route_config,
     classify_heartbeat,
     compute_battery_drop_rate,
     get_timeout_seconds,
@@ -118,10 +119,16 @@ def handle_trip_start(body: dict[str, Any]) -> dict[str, Any]:
 
     lat = float(body.get("start_lat") or DEFAULT_START_LAT)
     lon = float(body.get("start_lon") or DEFAULT_START_LON)
+    dest_lat = float(body["dest_lat"]) if body.get("dest_lat") is not None else None
+    dest_lon = float(body["dest_lon"]) if body.get("dest_lon") is not None else None
     battery_pct = float(body.get("battery_pct") or (14 if demo_preset == "battery_cliff" else 78))
 
     now_ts = int(time.time())
-    timeout_seconds = get_timeout_seconds(mode, demo_preset=demo_preset)
+    raw_demo_timeout = body.get("demo_timeout_seconds")
+    if raw_demo_timeout is not None:
+        timeout_seconds = max(15, min(3600, int(raw_demo_timeout)))
+    else:
+        timeout_seconds = get_timeout_seconds(mode, demo_preset=demo_preset)
     weather = get_weather_context(lat=lat, lon=lon, demo_preset=demo_preset)
     shelters = find_nearest_shelters(lat=lat, lon=lon, limit=5)
 
@@ -137,6 +144,10 @@ def handle_trip_start(body: dict[str, Any]) -> dict[str, Any]:
         "traveler_name": traveler_name,
         "traveler_phone": traveler_phone,
         "guardians": guardians,
+        "start_lat": lat,
+        "start_lon": lon,
+        "dest_lat": dest_lat,
+        "dest_lon": dest_lon,
         "last_lat": lat,
         "last_lon": lon,
         "speed_kmh": 0.0,
@@ -229,6 +240,7 @@ def handle_trip_heartbeat(body: dict[str, Any]) -> dict[str, Any]:
         is_post_dusk_override=body.get("is_post_dusk_override"),
     )
 
+    route_waypoints, off_route_threshold_m, skip_corridor_check = build_trip_route_config(trip)
     status, callback_event, reason, deviation_m = classify_heartbeat(
         mode=str(trip.get("mode") or "two_wheeler"),
         lat=lat,
@@ -238,6 +250,9 @@ def handle_trip_heartbeat(body: dict[str, Any]) -> dict[str, Any]:
         is_post_dusk=weather["is_post_dusk"],
         battery_pct=battery_pct,
         silent_escalation=silent_escalation,
+        off_route_threshold_m=off_route_threshold_m,
+        route_waypoints=route_waypoints,
+        skip_corridor_check=skip_corridor_check,
     )
 
     trail = list(trip.get("trail") or [])

@@ -3,7 +3,6 @@ import { Link, useSearchParams } from "react-router-dom";
 import { CircleMarker, MapContainer, TileLayer, useMap } from "react-leaflet";
 import {
   Battery,
-  BatteryWarning,
   CheckCircle2,
   Clock,
   CloudFog,
@@ -23,14 +22,6 @@ import { completeTrip, getSafeHouses, getTrip, isApiConfigured, sendHeartbeat } 
 import { enqueuePing, flushQueuedPings, getQueuedPings } from "../lib/offlineQueue";
 import { findOfflineShelters } from "../lib/offlineShelters";
 import { computeTravelRisk, formatEtaTime, formatSunsetDisplay } from "../lib/travelRisk";
-
-const CORRIDOR_STOPS = [
-  { label: "IIT Ropar", lat: 30.9686, lon: 76.4733 },
-  { label: "Morinda", lat: 30.7931, lon: 76.4956 },
-  { label: "Bassi Pathana", lat: 30.6924, lon: 76.4041 },
-  { label: "Sirhind", lat: 30.635, lon: 76.384 },
-  { label: "Patiala", lat: 30.3398, lon: 76.4017 },
-];
 
 function RecenterMap({ lat, lon }) {
   const map = useMap();
@@ -74,9 +65,9 @@ export default function RidePage() {
   const [holding, setHolding] = useState(false);
   const [flickerCue, setFlickerCue] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [simulatorTouched, setSimulatorTouched] = useState(false);
-  const [stopIndex, setStopIndex] = useState(1);
   const [toastMsg, setToastMsg] = useState("");
+  const [checkInCountdown, setCheckInCountdown] = useState(null);
+  const checkInDismissedAtRef = useRef(0);
 
   const holdTimerRef = useRef(null);
   const wakeLockRef = useRef(null);
@@ -154,19 +145,12 @@ export default function RidePage() {
 
   const dispatchHeartbeat = useCallback(
     async (overrides = {}) => {
-      const useOverrides = simulatorTouched || overrides.visibility_override_m !== undefined || overrides.is_post_dusk_override !== undefined;
       const payload = {
         trip_id: tripId,
         lat: overrides.lat ?? lat,
         lon: overrides.lon ?? lon,
         speed_kmh: overrides.speed_kmh ?? speedKmh,
         battery_pct: overrides.battery_pct ?? batteryPct,
-        ...(useOverrides
-          ? {
-              visibility_override_m: overrides.visibility_override_m ?? visibilityM,
-              is_post_dusk_override: overrides.is_post_dusk_override ?? isPostDusk,
-            }
-          : {}),
         silent_escalation: Boolean(overrides.silent_escalation),
         ...(overrides.safe_house_target ? { safe_house_target: overrides.safe_house_target } : {}),
         timestamp: Math.floor(Date.now() / 1000),
@@ -204,18 +188,54 @@ export default function RidePage() {
         return null;
       }
     },
-    [tripId, lat, lon, speedKmh, batteryPct, visibilityM, isPostDusk, simulatorTouched]
+    [tripId, lat, lon, speedKmh, batteryPct]
   );
 
-  // Automatic 30s live GPS heartbeat on real commutes (non-preset)
+  // Arm 60-second check-in modal whenever backend classifies CHECK_IN_ARMED
+  useEffect(() => {
+    if (status === "CHECK_IN_ARMED") {
+      if (checkInCountdown === null && Date.now() - checkInDismissedAtRef.current > 15000) {
+        setCheckInCountdown(60);
+        if (navigator.vibrate) {
+          try {
+            navigator.vibrate([150, 80, 150]);
+          } catch {
+            // ignore
+          }
+        }
+      }
+    } else if (checkInCountdown !== null) {
+      setCheckInCountdown(null);
+    }
+  }, [status, checkInCountdown]);
+
+  useEffect(() => {
+    if (checkInCountdown === null) return;
+    if (checkInCountdown <= 0) {
+      setCheckInCountdown(null);
+      dispatchHeartbeat({ silent_escalation: true });
+      showToast("No check-in response — alerted guardians");
+      return;
+    }
+    const timer = setTimeout(() => {
+      setCheckInCountdown((c) => (c !== null ? c - 1 : null));
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [checkInCountdown, dispatchHeartbeat]);
+
+  // Automatic live GPS heartbeat: 8s when TEST_MODE timeout <= 60s, else 30s
   useEffect(() => {
     if (!tripId || trip?.demo_preset || !isApiConfigured()) return;
     if (status === "COMPLETED" || status === "ESCALATED") return;
+    const timeoutSec = Number(trip?.timeout_seconds || 120);
+    const intervalMs = timeoutSec <= 60 ? 8000 : 30000;
+    // Send an immediate ping on /ride open so Step Functions timer resets right away
+    dispatchHeartbeat();
     const timer = setInterval(() => {
       dispatchHeartbeat();
-    }, 30000);
+    }, intervalMs);
     return () => clearInterval(timer);
-  }, [tripId, trip?.demo_preset, status, dispatchHeartbeat]);
+  }, [tripId, trip?.demo_preset, trip?.timeout_seconds, status, dispatchHeartbeat]);
 
   // Offline queue auto-flush
   useEffect(() => {
@@ -358,11 +378,15 @@ export default function RidePage() {
 
   const centerTitle =
     status === "ESCALATED"
-      ? "ALERT\nSENT"
+      ? "EMERGENCY\nALERT SENT"
+      : status === "LOW_BATTERY_ALERT"
+      ? "LOW BATTERY\nALERT"
+      : status === "CHECK_IN_ARMED"
+      ? "SAFETY\nCHECK"
       : status === "COMPLETED"
       ? "ARRIVED\nSAFELY"
       : status === "FOG_DELAY"
-      ? "FOG\nWATCH"
+      ? "DENSE FOG\nWATCH"
       : "ACTIVE\nWATCH";
 
   return (
@@ -504,12 +528,7 @@ export default function RidePage() {
         {/* Bottom 2 Telemetry Cards + Action Buttons */}
         <div className="space-y-3">
           <div className="grid grid-cols-2 gap-3">
-            <button
-              type="button"
-              onClick={handleSimulateBatteryDrop}
-              title="Tap to simulate cold battery <15%"
-              className="text-left p-3.5 rounded-2xl border border-sky-200/90 bg-white/90 backdrop-blur-md flex items-center gap-3 hover:border-blue-400 shadow-sm transition"
-            >
+            <div className="p-3.5 rounded-2xl border border-sky-200/90 bg-white/90 backdrop-blur-md flex items-center gap-3 shadow-sm">
               <div className="h-9 w-9 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-center shrink-0">
                 <Battery className="h-4 w-4 text-amber-600" />
               </div>
@@ -517,7 +536,7 @@ export default function RidePage() {
                 <div className="text-[11px] text-slate-500 font-medium">Battery</div>
                 <div className="text-lg font-bold text-[#0b162c] leading-tight">{batteryPct}%</div>
               </div>
-            </button>
+            </div>
 
             <div className="p-3.5 rounded-2xl border border-sky-200/90 bg-white/90 backdrop-blur-md flex items-center gap-3 shadow-sm">
               <div className="h-9 w-9 rounded-xl bg-sky-50 border border-sky-200 flex items-center justify-center shrink-0">
@@ -591,29 +610,21 @@ export default function RidePage() {
               </a>
             </div>
 
-            {/* Call 112 + Battery <15% + Guardian View */}
-            <div className="grid grid-cols-3 gap-2">
+            {/* Call 112 + Guardian View */}
+            <div className="grid grid-cols-2 gap-2">
               <a
                 href="tel:112"
-                className="flex items-center justify-center gap-1 py-2 px-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold"
+                className="flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold"
               >
                 <PhoneCall className="h-3.5 w-3.5" />
                 Call 112
               </a>
-              <button
-                type="button"
-                onClick={handleSimulateBatteryDrop}
-                className="flex items-center justify-center gap-1 py-2 px-2 rounded-xl bg-sky-50 border border-sky-200 text-slate-700 text-xs font-medium"
-              >
-                <BatteryWarning className="h-3.5 w-3.5 text-rose-500" />
-                &lt;15% Test
-              </button>
               <Link
                 to={`/watch/${tripId}`}
-                className="flex items-center justify-center gap-1 py-2 px-2 rounded-xl bg-sky-50 border border-sky-200 text-slate-700 text-xs font-medium"
+                className="flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl bg-sky-50 border border-sky-200 text-slate-700 text-xs font-semibold"
               >
                 <ExternalLink className="h-3.5 w-3.5 text-[#2563eb]" />
-                Watch
+                Guardian Watch
               </Link>
             </div>
 
@@ -638,13 +649,13 @@ export default function RidePage() {
                     )}
                   </div>
                   <div className="shrink-0 flex items-center gap-1.5">
-                    {s.phone && (
+                    {(s.phone || s.emergency_phone) && (
                       <a
-                        href={`tel:${s.phone}`}
+                        href={`tel:${s.phone || s.emergency_phone}`}
                         className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold"
                       >
                         <PhoneCall className="h-3 w-3" />
-                        Call
+                        {s.phone ? "Call" : `Call ${s.emergency_phone}`}
                       </a>
                     )}
                     <a
@@ -665,80 +676,51 @@ export default function RidePage() {
               ))}
             </div>
 
-            {/* Corridor & Fog Simulator (shown only in ?demo=1 or demo preset trips) */}
-            {(trip?.demo_preset || new URLSearchParams(window.location.search).get("demo") === "1") && (
-              <div className="p-3 rounded-xl bg-sky-50 border border-sky-200 space-y-2.5 text-xs">
-                <div className="text-[#0b162c] font-semibold">
-                  Corridor Simulator ({CORRIDOR_STOPS[stopIndex].label})
-                </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={CORRIDOR_STOPS.length - 1}
-                  value={stopIndex}
-                  onChange={(e) => {
-                    const idx = Number(e.target.value);
-                    setSimulatorTouched(true);
-                    setStopIndex(idx);
-                    setLat(CORRIDOR_STOPS[idx].lat);
-                    setLon(CORRIDOR_STOPS[idx].lon);
-                  }}
-                  className="w-full accent-[#2563eb]"
-                />
-                <div className="grid grid-cols-2 gap-2">
-                  <label className="text-slate-600">
-                    Vis: {visibilityM}m
-                    <input
-                      type="range"
-                      min={50}
-                      max={2000}
-                      step={10}
-                      value={visibilityM}
-                      onChange={(e) => {
-                        setSimulatorTouched(true);
-                        setVisibilityM(Number(e.target.value));
-                      }}
-                      className="w-full accent-[#2563eb]"
-                    />
-                  </label>
-                  <label className="text-slate-600">
-                    Speed: {speedKmh} km/h
-                    <input
-                      type="range"
-                      min={0}
-                      max={80}
-                      value={speedKmh}
-                      onChange={(e) => {
-                        setSimulatorTouched(true);
-                        setSpeedKmh(Number(e.target.value));
-                      }}
-                      className="w-full accent-[#2563eb]"
-                    />
-                  </label>
-                </div>
-                <div className="flex items-center justify-between">
-                  <label className="flex items-center gap-1.5 text-slate-700">
-                    <input
-                      type="checkbox"
-                      checked={isPostDusk}
-                      onChange={(e) => {
-                        setSimulatorTouched(true);
-                        setIsPostDusk(e.target.checked);
-                      }}
-                      className="accent-[#2563eb]"
-                    />
-                    Post-Dusk
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => dispatchHeartbeat()}
-                    className="px-3 py-1.5 rounded-lg bg-[#2563eb] text-white font-semibold"
-                  >
-                    Send Ping
-                  </button>
-                </div>
-              </div>
-            )}
+          </div>
+        </div>
+      )}
+
+      {/* 60-Second Off-Route Check-In Modal (CHECK_IN_ARMED) */}
+      {checkInCountdown !== null && (
+        <div className="fixed inset-0 z-40 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-sm rounded-2xl border border-amber-300 bg-white p-6 space-y-4 shadow-2xl text-center">
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-900 text-xs font-mono font-semibold">
+              SAFETY CHECK
+            </div>
+            <h2 className="font-display text-xl font-bold text-[#0b162c]">Are you okay?</h2>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              You stopped away from your route in low visibility. Tap below within{" "}
+              <span className="font-mono font-bold text-rose-600">{checkInCountdown}s</span> to
+              confirm you&apos;re safe, or we&apos;ll alert your guardians.
+            </p>
+            <div className="text-3xl font-mono font-extrabold text-[#2563eb]">
+              {checkInCountdown}s
+            </div>
+            <div className="grid grid-cols-2 gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  checkInDismissedAtRef.current = Date.now();
+                  setCheckInCountdown(null);
+                  setStatus("ACTIVE");
+                  showToast("Check-in confirmed — watch resumed");
+                }}
+                className="py-3 px-3 rounded-xl bg-[#2563eb] hover:bg-blue-700 text-white font-semibold text-xs"
+              >
+                I&apos;m Safe
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setCheckInCountdown(null);
+                  dispatchHeartbeat({ silent_escalation: true });
+                  showToast("Alert sent to guardians");
+                }}
+                className="py-3 px-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-semibold text-xs"
+              >
+                Alert Now
+              </button>
+            </div>
           </div>
         </div>
       )}

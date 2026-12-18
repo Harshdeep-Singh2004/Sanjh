@@ -1,12 +1,9 @@
 import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
-  BatteryWarning,
   Bike,
   Bus,
-  CloudFog,
   MapPin,
-  RadioTower,
   ShieldCheck,
   Snowflake,
   TrainFront,
@@ -18,42 +15,6 @@ import { findOfflineShelters } from "../lib/offlineShelters";
 import { computeTravelRisk } from "../lib/travelRisk";
 
 const GUARDIANS_STORAGE_KEY = "sanjh_guardians_v1";
-
-const DEMO_PRESETS = [
-  {
-    id: "dense_fog_crawl",
-    title: "Dense Fog Crawl (120m vis)",
-    subtitle: "Slow on-route crawl · no false alarm",
-    icon: CloudFog,
-    dot: "bg-amber-500",
-    mode: "two_wheeler",
-    start_lat: 30.7931,
-    start_lon: 76.4956,
-    battery_pct: 68,
-  },
-  {
-    id: "rural_dead_zone",
-    title: "Rural Dead-Zone Timeout",
-    subtitle: "Step Functions escalates on silence",
-    icon: RadioTower,
-    dot: "bg-blue-600",
-    mode: "bus",
-    start_lat: 30.6924,
-    start_lon: 76.4041,
-    battery_pct: 54,
-  },
-  {
-    id: "battery_cliff",
-    title: "4°C Battery Cliff",
-    subtitle: "Post-dusk <15% pre-shutdown alert",
-    icon: BatteryWarning,
-    dot: "bg-rose-500",
-    mode: "two_wheeler",
-    start_lat: 30.635,
-    start_lon: 76.384,
-    battery_pct: 14,
-  },
-];
 
 const MODES = [
   { id: "two_wheeler", label: "Two-Wheeler / Auto", icon: Bike },
@@ -94,9 +55,6 @@ function loadSavedGuardians() {
 export default function LandingPage() {
   const navigate = useNavigate();
   const initial = loadSavedGuardians();
-  const [showDemo, setShowDemo] = useState(
-    () => new URLSearchParams(window.location.search).get("demo") === "1"
-  );
 
   const [destination, setDestination] = useState("Patiala Bus Stand");
   const [destCoords, setDestCoords] = useState(null);
@@ -301,13 +259,6 @@ export default function LandingPage() {
           </div>
 
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setShowDemo((v) => !v)}
-              className="px-3 py-1.5 rounded-lg border border-sky-200 bg-sky-50 hover:bg-sky-100 text-[11px] font-semibold uppercase tracking-wider text-sky-900 transition"
-            >
-              {showDemo ? "Hide Demo" : "Judge Demo"}
-            </button>
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-[11px] font-semibold text-emerald-800">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
               {isApiConfigured() ? "AWS Live" : "Local"}
@@ -336,39 +287,6 @@ export default function LandingPage() {
             off in the cold, AWS keeps watching and alerts your guardians automatically.
           </p>
         </section>
-
-        {/* 3 One-Click Demo Presets (toggled via Judge Demo or ?demo=1) */}
-        {showDemo && (
-          <section className="space-y-2.5">
-            <p className="text-[11px] font-mono uppercase tracking-widest text-sky-900/70">
-              1-Click Judge Demo Presets
-            </p>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              {DEMO_PRESETS.map((preset) => {
-                const Icon = preset.icon;
-                const isBusy = loadingKey === preset.id;
-                return (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    disabled={Boolean(loadingKey)}
-                    onClick={() => launchTrip({ preset })}
-                    className="text-left p-4 rounded-2xl border border-sky-200 bg-white/90 hover:bg-white hover:border-blue-400 shadow-sm transition disabled:opacity-50"
-                  >
-                    <div className="flex items-center gap-2 text-xs font-bold text-[#0b162c]">
-                      <span className={`h-2 w-2 rounded-full ${preset.dot}`} />
-                      <Icon className="h-3.5 w-3.5 text-sky-700" />
-                      <span className="truncate">{isBusy ? "Starting..." : preset.title}</span>
-                    </div>
-                    <p className="mt-1.5 text-[11px] text-slate-600 leading-snug">
-                      {preset.subtitle}
-                    </p>
-                  </button>
-                );
-              })}
-            </div>
-          </section>
-        )}
 
         {/* Crisp Frosted White Trip Setup Card */}
         <section className="rounded-2xl border border-sky-200/90 bg-white/90 backdrop-blur-md p-5 sm:p-6 space-y-5 shadow-lg shadow-sky-900/5">

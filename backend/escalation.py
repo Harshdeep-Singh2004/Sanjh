@@ -16,6 +16,16 @@ from backend.shelters import find_nearest_shelters
 
 GROQ_CHAT_URL = "https://api.groq.com/openai/v1/chat/completions"
 
+HUMAN_TRIGGER_LABELS = {
+    "DEAD_ZONE_TIMEOUT": "No Signal / Phone Unreachable",
+    "LOW_BATTERY": "Phone Battery Critically Low (<15%)",
+    "SILENT_ESCALATION": "Silent Emergency Alert Triggered",
+}
+
+
+def format_trigger_label(trigger_reason: str) -> str:
+    return HUMAN_TRIGGER_LABELS.get(trigger_reason, trigger_reason.replace("_", " ").title())
+
 
 def sanitize_sns_subject(raw_subject: str) -> str:
     """Return UTF-8 single-line SNS subject strictly under 100 characters."""
@@ -59,8 +69,9 @@ def build_deterministic_briefing(
 ) -> str:
     """Return a calm, fact-only 3-line fallback briefing."""
     vis_str = f"{visibility_m / 1000:.1f} km" if visibility_m >= 1000 else f"{int(round(visibility_m))}m"
+    human_reason = format_trigger_label(trigger_reason)
     line1 = (
-        f"Trigger: {trigger_reason} — Last seen at {lat:.4f}, {lon:.4f} "
+        f"Alert ({human_reason}): Last seen at {lat:.4f}, {lon:.4f} "
         f"({speed_kmh:.0f} km/h, {vis_str} visibility, {int(round(battery_pct))}% battery)."
     )
     top2 = shelters[:2]
@@ -228,8 +239,9 @@ def escalate_trip(
     )
 
     traveler_name = trip.get("traveler_name") or "Traveler"
+    human_reason = format_trigger_label(trigger_reason)
     sns_subject = sanitize_sns_subject(
-        f"Sanjh Alert: {traveler_name} ({trigger_reason}) - {trip_id[:8]}"
+        f"Sanjh Alert: {traveler_name} - {human_reason}"
     )
 
     haven_lines = "\n".join(
@@ -243,7 +255,7 @@ def escalate_trip(
     sns_message = (
         f"SANJH SAFETY ALERT - {traveler_name}\n"
         f"========================================\n"
-        f"Trigger: {trigger_reason}\n"
+        f"Reason: {human_reason}\n"
         f"Last Pin: {lat:.5f}, {lon:.5f}\n"
         f"Google Maps: https://www.google.com/maps?q={lat:.5f},{lon:.5f}\n"
         f"Speed: {speed_kmh:.1f} km/h | Visibility: {int(round(visibility_m))}m\n"

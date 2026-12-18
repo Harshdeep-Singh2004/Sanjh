@@ -1,3 +1,16 @@
+export const HUMAN_STATUS_LABELS = {
+  ACTIVE: "On Route · Safe",
+  FOG_DELAY: "Slow in Dense Fog",
+  CHECK_IN_ARMED: "Off-Route Safety Check",
+  LOW_BATTERY_ALERT: "Low Battery Warning (<15%)",
+  ESCALATED: "Emergency Alert Sent",
+  COMPLETED: "Arrived Safely",
+};
+
+export function formatStatusLabel(status) {
+  return HUMAN_STATUS_LABELS[status] || "On Route · Safe";
+}
+
 export function formatEtaTime(etaMinutes) {
   const target = new Date(Date.now() + (Number(etaMinutes) || 45) * 60000);
   return target.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", hour12: true });

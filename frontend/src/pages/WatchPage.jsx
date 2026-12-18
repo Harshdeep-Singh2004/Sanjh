@@ -1,11 +1,13 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import {
   CircleMarker,
   MapContainer,
   Polyline,
   Popup,
   TileLayer,
+  Tooltip,
+  useMap,
 } from "react-leaflet";
 import {
   AlertTriangle,
@@ -25,23 +27,23 @@ import { computeTravelRisk, formatEtaTime } from "../lib/travelRisk";
 
 const STATUS_STYLES = {
   ACTIVE: {
-    label: "On Route · Clear",
+    label: "On Route · Safe",
     classes: "border-emerald-300 bg-emerald-50 text-emerald-900",
   },
   FOG_DELAY: {
-    label: "Delayed by Dense Fog",
+    label: "Delayed by Dense Fog (On Route)",
     classes: "border-amber-300 bg-amber-50 text-amber-900",
   },
   CHECK_IN_ARMED: {
-    label: "Off-Route Check-In",
+    label: "Off-Route Safety Check",
     classes: "border-orange-300 bg-orange-50 text-orange-900",
   },
   LOW_BATTERY_ALERT: {
-    label: "Low Battery Pre-Alert",
+    label: "Phone Battery Critically Low (<15%)",
     classes: "border-rose-300 bg-rose-50 text-rose-900",
   },
   ESCALATED: {
-    label: "Escalation Triggered",
+    label: "Emergency Alert Sent to Guardians",
     classes: "border-red-300 bg-red-50 text-red-900",
   },
   COMPLETED: {
@@ -49,6 +51,29 @@ const STATUS_STYLES = {
     classes: "border-emerald-300 bg-emerald-50 text-emerald-900",
   },
 };
+
+function haversineKm(lat1, lon1, lat2, lon2) {
+  const R = 6371;
+  const toRad = (d) => (d * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function FitMapToActors({ childPos, parentPos }) {
+  const map = useMap();
+  useEffect(() => {
+    if (parentPos) {
+      map.fitBounds([childPos, parentPos], { padding: [45, 45], maxZoom: 14 });
+    } else {
+      map.setView(childPos, map.getZoom());
+    }
+  }, [childPos[0], childPos[1], parentPos?.[0], parentPos?.[1], map]);
+  return null;
+}
 
 function formatLastPing(ts) {
   if (!ts) return "Just now";
@@ -61,10 +86,22 @@ function formatLastPing(ts) {
 
 export default function WatchPage() {
   const { tripId } = useParams();
+  const [searchParams] = useSearchParams();
+  const demoGLat = searchParams.get("glat");
+  const demoGLon = searchParams.get("glon");
+  const hasDemoGuardian =
+    demoGLat !== null &&
+    demoGLon !== null &&
+    !Number.isNaN(Number(demoGLat)) &&
+    !Number.isNaN(Number(demoGLon));
+
   const [trip, setTrip] = useState(null);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const [parentPos, setParentPos] = useState(() =>
+    hasDemoGuardian ? [Number(demoGLat), Number(demoGLon)] : null
+  );
 
   const fetchTrip = useCallback(async () => {
     if (!tripId) {
@@ -115,6 +152,17 @@ export default function WatchPage() {
     const timer = setInterval(fetchTrip, 4000);
     return () => clearInterval(timer);
   }, [fetchTrip]);
+
+  // Read guardian's live location to draw path from parent -> child (unless /demo passed ?glat&glon)
+  useEffect(() => {
+    if (hasDemoGuardian || !navigator.geolocation) return;
+    const watchId = navigator.geolocation.watchPosition(
+      (pos) => setParentPos([pos.coords.latitude, pos.coords.longitude]),
+      () => {},
+      { enableHighAccuracy: true, maximumAge: 15000 }
+    );
+    return () => navigator.geolocation.clearWatch(watchId);
+  }, [hasDemoGuardian]);
 
   const handleConfirmSafeArrival = async () => {
     setConfirming(true);
@@ -218,7 +266,6 @@ export default function WatchPage() {
         <div className={`p-4 rounded-2xl border shadow-sm ${statusMeta.classes}`}>
           <div className="flex items-center justify-between">
             <span className="text-sm font-bold">{statusMeta.label}</span>
-            <span className="text-[11px] font-mono opacity-80">{trip.status}</span>
           </div>
           {trip.status_reason && (
             <p className="text-xs mt-1 opacity-90">{trip.status_reason}</p>
@@ -248,10 +295,10 @@ export default function WatchPage() {
         )}
 
         <section className="rounded-2xl border border-sky-200 overflow-hidden bg-white/95 shadow-sm">
-          <div className="h-64 w-full">
+          <div className="h-72 w-full">
             <MapContainer
               center={[lat, lon]}
-              zoom={12}
+              zoom={13}
               scrollWheelZoom={false}
               className="h-full w-full"
             >
@@ -259,43 +306,109 @@ export default function WatchPage() {
                 url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
                 attribution="© Geoapify | © OpenStreetMap contributors"
               />
+              <FitMapToActors childPos={[lat, lon]} parentPos={parentPos} />
+
+              {/* Child's traveled GPS trail */}
               {trailCoords.length > 1 && (
                 <Polyline positions={trailCoords} pathOptions={{ color: "#2563eb", weight: 4 }} />
               )}
+
+              {/* Path from Parent (Guardian) -> Child */}
+              {parentPos && (
+                <Polyline
+                  positions={[parentPos, [lat, lon]]}
+                  pathOptions={{ color: "#f59e0b", weight: 3, dashArray: "6 8" }}
+                />
+              )}
+
+              {/* Child / Traveler Live Marker */}
               <CircleMarker
                 center={[lat, lon]}
-                radius={8}
-                pathOptions={{ color: "#2563eb", fillColor: "#2563eb", fillOpacity: 0.9 }}
+                radius={10}
+                pathOptions={{ color: "#1d4ed8", fillColor: "#2563eb", fillOpacity: 0.95 }}
               >
+                <Tooltip permanent direction="top" offset={[0, -8]}>
+                  <span className="font-semibold text-[11px]">
+                    {trip.traveler_name || "Traveler"} (Live)
+                  </span>
+                </Tooltip>
                 <Popup>
-                  Last Pin ({lat.toFixed(4)}, {lon.toFixed(4)})
+                  {trip.traveler_name || "Traveler"} · ({lat.toFixed(4)}, {lon.toFixed(4)})
                 </Popup>
               </CircleMarker>
 
+              {/* Parent / Guardian Marker */}
+              {parentPos && (
+                <CircleMarker
+                  center={parentPos}
+                  radius={9}
+                  pathOptions={{ color: "#d97706", fillColor: "#f59e0b", fillOpacity: 0.95 }}
+                >
+                  <Tooltip permanent direction="top" offset={[0, -8]}>
+                    <span className="font-semibold text-[11px]">You (Guardian)</span>
+                  </Tooltip>
+                  <Popup>Your current location</Popup>
+                </CircleMarker>
+              )}
+
+              {/* Safe Houses around Child */}
               {shelters.map((s) => {
                 const isTarget = target && target.id === s.id;
                 return (
                   <CircleMarker
                     key={s.id}
                     center={[Number(s.lat), Number(s.lon)]}
-                    radius={isTarget ? 8 : 5}
+                    radius={isTarget ? 9 : 6}
                     pathOptions={{
-                      color: isTarget ? "#10b981" : "#7c3aed",
-                      fillColor: isTarget ? "#10b981" : "#7c3aed",
-                      fillOpacity: 0.85,
+                      color: isTarget ? "#059669" : "#7c3aed",
+                      fillColor: isTarget ? "#10b981" : "#8b5cf6",
+                      fillOpacity: 0.9,
                     }}
                   >
+                    <Tooltip permanent={Boolean(isTarget)} direction="bottom" offset={[0, 6]}>
+                      <span className="text-[10px] font-medium">
+                        {isTarget ? `Heading Here: ${s.name}` : `Safe House: ${s.name} (${s.distance_m ?? Math.round(s.distance_km * 1000)}m)`}
+                      </span>
+                    </Tooltip>
                     <Popup>
-                      {s.name} ({s.distance_km} km){isTarget ? " — Heading Here" : ""}
+                      {s.name} ({s.category}, {s.distance_km} km)
+                      {isTarget ? " — Heading Here" : ""}
                     </Popup>
                   </CircleMarker>
                 );
               })}
             </MapContainer>
           </div>
-          <div className="px-3.5 py-2 text-[11px] text-slate-500 flex items-center justify-between border-t border-sky-100">
-            <span>{target ? `Heading to: ${target.name}` : "Live pin & 24/7 safe havens"}</span>
-            <span>© Geoapify | © OpenStreetMap contributors</span>
+          <div className="px-3.5 py-2.5 text-[11px] text-slate-600 space-y-1 border-t border-sky-100">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-semibold text-[#0b162c]">
+                {parentPos
+                  ? `Distance from you to ${trip.traveler_name || "Traveler"}: ${haversineKm(
+                      parentPos[0],
+                      parentPos[1],
+                      lat,
+                      lon
+                    ).toFixed(1)} km`
+                  : target
+                  ? `Heading to: ${target.name}`
+                  : "Allow location to see path from you to traveler"}
+              </span>
+              <span className="text-slate-400">© Geoapify | © OpenStreetMap contributors</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-3 text-[10px] text-slate-500">
+              <span className="inline-flex items-center gap-1">
+                <span className="h-2 w-2 rounded-full bg-[#2563eb]" /> {trip.traveler_name || "Traveler"}
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="h-2 w-2 rounded-full bg-[#f59e0b]" /> You (Path)
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="h-2 w-2 rounded-full bg-[#8b5cf6]" /> Safe Houses
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="h-2 w-2 rounded-full bg-[#10b981]" /> Selected Shelter
+              </span>
+            </div>
           </div>
         </section>
 
