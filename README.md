@@ -43,7 +43,7 @@ flowchart LR
     API -->|1 km Safe Places| GEO["Geoapify Places API<br/>Offline JSON Fallback"]
 
     SFN -->|WaitForHeartbeat| ST["Lambda: store_token.py"]
-    SFN -->|Timeout / Low Battery / SOS| ESC["Lambda: escalation.py<br/>Bedrock converse / 3-Line Fallback"]
+    SFN -->|Timeout / Low Battery / SOS| ESC["Lambda: escalation.py<br/>Groq llama-3.1-8b-instant / Bedrock Ready"]
     ESC -->|Save Briefing and Shelters| DDB
     ESC -->|Publish Alert| SNS["Amazon SNS<br/>SanjhAlerts to 2 Guardians"]
 ```
@@ -72,7 +72,7 @@ flowchart LR
 - **AWS Step Functions** — Standard workflow (`infra/state_machine.json`) with `WaitForHeartbeat`, `States.Timeout` catch, and native `sns:publish`.
 - **Amazon DynamoDB** — Single-table `SanjhTrips` with 24-hour TTL (`expires_at`).
 - **Amazon SNS** — `SanjhAlerts` topic delivering simultaneous alerts to 2 guardians.
-- **Amazon Bedrock** — `bedrock-runtime` `converse()` briefing integration (with configurable fallback).
+- **Amazon Bedrock & Groq (`llama-3.1-8b-instant`)** — `backend/escalation.py` is built for Amazon Bedrock `converse()` (`amazon.nova-micro-v1:0`), and currently runs **Groq (`llama-3.1-8b-instant`)** at runtime because this hackathon AWS account is still under AWS's new-account verification, which temporarily restricts Bedrock model access (plus a deterministic 3-line fallback).
 - **AWS IAM** — Least-privilege execution roles (`infra/iam-policy-notes.md`).
 - **External APIs & Attribution:**
   - Weather & Dusk: [Open-Meteo Weather API](https://open-meteo.com/)
@@ -102,4 +102,7 @@ npm run dev
 ## 7. AI Tools Used (Winter Hacks Disclosure)
 
 In accordance with Amazon Winter Hacks submission guidelines, AI coding assistance was used during development:
-- **Google Antigravity** & **Gemini** — used for architecture scaffolding, Python/React implementation, `pytest`/`moto` test generation, and AWS deployment scripting. All code, cloud deployments, and tests were reviewed and verified by the author.
+- **Google Antigravity** & **Gemini** — used for architecture scaffolding, Python/React implementation, `pytest`/`moto` test generation, and AWS deployment scripting.
+- **Groq (`llama-3.1-8b-instant`)** — used at runtime for generating the calm 3-line Emergency Situation Briefing while AWS new-account verification completes for Amazon Bedrock.
+
+All code, cloud deployments, and tests were reviewed and verified by the author.
