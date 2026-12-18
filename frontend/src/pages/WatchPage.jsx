@@ -21,31 +21,32 @@ import {
 } from "lucide-react";
 import { completeTrip, getTrip, isApiConfigured } from "../lib/api";
 import { buildGoogleMapsWalkingUrl } from "../lib/offlineShelters";
+import { computeTravelRisk, formatEtaTime } from "../lib/travelRisk";
 
 const STATUS_STYLES = {
   ACTIVE: {
     label: "On Route · Clear",
-    classes: "border-emerald-500/30 bg-emerald-500/10 text-emerald-200",
+    classes: "border-emerald-300 bg-emerald-50 text-emerald-900",
   },
   FOG_DELAY: {
     label: "Delayed by Dense Fog",
-    classes: "border-amber-500/30 bg-amber-500/10 text-amber-200",
+    classes: "border-amber-300 bg-amber-50 text-amber-900",
   },
   CHECK_IN_ARMED: {
     label: "Off-Route Check-In",
-    classes: "border-orange-500/30 bg-orange-500/10 text-orange-200",
+    classes: "border-orange-300 bg-orange-50 text-orange-900",
   },
   LOW_BATTERY_ALERT: {
     label: "Low Battery Pre-Alert",
-    classes: "border-rose-500/30 bg-rose-500/10 text-rose-200",
+    classes: "border-rose-300 bg-rose-50 text-rose-900",
   },
   ESCALATED: {
     label: "Escalation Triggered",
-    classes: "border-red-500/40 bg-red-500/15 text-red-200",
+    classes: "border-red-300 bg-red-50 text-red-900",
   },
   COMPLETED: {
     label: "Arrived Safely",
-    classes: "border-emerald-500/40 bg-emerald-500/15 text-emerald-200",
+    classes: "border-emerald-300 bg-emerald-50 text-emerald-900",
   },
 };
 
@@ -141,20 +142,20 @@ export default function WatchPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#050608] text-slate-400 flex items-center justify-center text-sm">
-        Loading...
+      <div className="min-h-[100dvh] winter-snow-bg text-slate-600 flex items-center justify-center text-sm">
+        Loading guardian dashboard...
       </div>
     );
   }
 
   if (notFound || !trip) {
     return (
-      <div className="min-h-screen bg-[#050608] text-slate-100 flex flex-col items-center justify-center p-6 text-center space-y-3">
-        <AlertTriangle className="h-8 w-8 text-amber-400" />
-        <h1 className="text-base font-semibold">Trip Not Found or Expired</h1>
+      <div className="min-h-[100dvh] winter-snow-bg text-[#0b162c] flex flex-col items-center justify-center p-6 text-center space-y-3">
+        <AlertTriangle className="h-8 w-8 text-amber-600" />
+        <h1 className="text-base font-bold">Trip Not Found or Expired</h1>
         <Link
           to="/"
-          className="px-4 py-2 rounded-xl bg-amber-400 text-slate-950 font-semibold text-xs"
+          className="px-4 py-2 rounded-xl bg-[#2563eb] text-white font-semibold text-xs"
         >
           Back to Sanjh
         </Link>
@@ -179,76 +180,92 @@ export default function WatchPage() {
     ? `tel:${guardians[0].phone}`
     : "tel:112";
 
+  const risk = computeTravelRisk({
+    etaMinutes: trip.eta_minutes ?? 45,
+    sunsetRaw: trip.sunset_ist || "17:25",
+    visibilityM: trip.visibility_m ?? 180,
+  });
+
   return (
-    <div className="min-h-screen bg-[#050608] text-slate-100 flex flex-col">
-      <header className="max-w-2xl w-full mx-auto px-5 pt-6 pb-4 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5">
-          <ShieldCheck className="h-5 w-5 text-amber-400" />
-          <div>
-            <h1 className="text-sm font-semibold">
-              {trip.traveler_name || "Traveler"} → {trip.destination || "Patiala"}
-            </h1>
-            <p className="text-[11px] text-slate-500">
-              Guardian Watch · {trip.mode || "two_wheeler"}
-            </p>
+    <div className="min-h-[100dvh] winter-snow-bg text-[#0b162c] flex flex-col">
+      <header className="sticky top-0 z-20 bg-white/85 backdrop-blur-md border-b border-sky-200/80">
+        <div className="max-w-2xl mx-auto px-4 sm:px-5 h-14 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <div className="h-8 w-8 rounded-lg bg-[#2563eb] text-white flex items-center justify-center">
+              <ShieldCheck className="h-4 w-4" />
+            </div>
+            <div>
+              <h1 className="text-sm font-bold text-[#0b162c]">
+                {trip.traveler_name || "Traveler"} → {trip.destination || "Patiala"}
+              </h1>
+              <p className="text-[11px] text-slate-500">
+                Zero-Login Watch · {trip.mode || "two_wheeler"}
+              </p>
+            </div>
           </div>
+          <button
+            type="button"
+            onClick={fetchTrip}
+            className="px-2.5 py-1.5 rounded-lg bg-sky-50 border border-sky-200 text-xs font-semibold text-sky-900 flex items-center gap-1"
+          >
+            <RefreshCw className="h-3 w-3" />
+            Live
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={fetchTrip}
-          className="px-2.5 py-1.5 rounded-xl bg-white/5 border border-white/10 text-xs text-slate-300 flex items-center gap-1"
-        >
-          <RefreshCw className="h-3 w-3" />
-          Live
-        </button>
       </header>
 
-      <main className="flex-1 max-w-2xl w-full mx-auto px-5 pb-10 space-y-4">
-        <div className={`p-4 rounded-2xl border ${statusMeta.classes}`}>
+      <main className="flex-1 max-w-2xl w-full mx-auto px-4 sm:px-5 py-5 pb-10 space-y-4">
+        <div className={`p-4 rounded-2xl border shadow-sm ${statusMeta.classes}`}>
           <div className="flex items-center justify-between">
-            <span className="text-sm font-semibold">{statusMeta.label}</span>
-            <span className="text-[11px] opacity-75">{trip.status}</span>
+            <span className="text-sm font-bold">{statusMeta.label}</span>
+            <span className="text-[11px] font-mono opacity-80">{trip.status}</span>
           </div>
           {trip.status_reason && (
-            <p className="text-xs mt-1 opacity-85">{trip.status_reason}</p>
+            <p className="text-xs mt-1 opacity-90">{trip.status_reason}</p>
           )}
         </div>
 
         {trip.briefing && (
-          <section className="rounded-2xl border border-rose-500/30 bg-rose-500/[0.06] p-4 space-y-2">
+          <section className="rounded-2xl border border-rose-200 bg-white/95 p-4 space-y-2 shadow-sm">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-rose-300">
+              <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-rose-700">
                 Emergency Situation Briefing
               </span>
-              <span className="text-[11px] px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-200">
+              <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-rose-50 border border-rose-200 text-rose-800 font-semibold">
                 Alerted: {guardians.length ? guardians.map((g) => g.name).join(" & ") : "2 Guardians"}
               </span>
             </div>
-            <pre className="whitespace-pre-wrap font-sans text-xs text-slate-200 leading-relaxed">
-              {trip.briefing}
-            </pre>
+            <div className="space-y-1.5 text-xs text-slate-700 leading-relaxed break-words">
+              {trip.briefing
+                .split("\n")
+                .map((line) => line.trim())
+                .filter((line) => line && !line.toLowerCase().startsWith("live "))
+                .map((line, idx) => (
+                  <p key={idx}>{line}</p>
+                ))}
+            </div>
           </section>
         )}
 
-        <section className="rounded-2xl border border-white/10 overflow-hidden bg-white/[0.02]">
+        <section className="rounded-2xl border border-sky-200 overflow-hidden bg-white/95 shadow-sm">
           <div className="h-64 w-full">
             <MapContainer
               center={[lat, lon]}
               zoom={12}
               scrollWheelZoom={false}
-              className="h-full w-full dark-map-tiles"
+              className="h-full w-full"
             >
               <TileLayer
                 url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
                 attribution="© Geoapify | © OpenStreetMap contributors"
               />
               {trailCoords.length > 1 && (
-                <Polyline positions={trailCoords} pathOptions={{ color: "#f59e0b", weight: 4 }} />
+                <Polyline positions={trailCoords} pathOptions={{ color: "#2563eb", weight: 4 }} />
               )}
               <CircleMarker
                 center={[lat, lon]}
                 radius={8}
-                pathOptions={{ color: "#38bdf8", fillColor: "#38bdf8", fillOpacity: 0.9 }}
+                pathOptions={{ color: "#2563eb", fillColor: "#2563eb", fillOpacity: 0.9 }}
               >
                 <Popup>
                   Last Pin ({lat.toFixed(4)}, {lon.toFixed(4)})
@@ -263,8 +280,8 @@ export default function WatchPage() {
                     center={[Number(s.lat), Number(s.lon)]}
                     radius={isTarget ? 8 : 5}
                     pathOptions={{
-                      color: isTarget ? "#10b981" : "#a78bfa",
-                      fillColor: isTarget ? "#10b981" : "#a78bfa",
+                      color: isTarget ? "#10b981" : "#7c3aed",
+                      fillColor: isTarget ? "#10b981" : "#7c3aed",
                       fillOpacity: 0.85,
                     }}
                   >
@@ -276,7 +293,7 @@ export default function WatchPage() {
               })}
             </MapContainer>
           </div>
-          <div className="px-3.5 py-2 text-[11px] text-slate-500 flex items-center justify-between">
+          <div className="px-3.5 py-2 text-[11px] text-slate-500 flex items-center justify-between border-t border-sky-100">
             <span>{target ? `Heading to: ${target.name}` : "Live pin & 24/7 safe havens"}</span>
             <span>© Geoapify | © OpenStreetMap contributors</span>
           </div>
@@ -284,64 +301,76 @@ export default function WatchPage() {
 
         <section className="grid grid-cols-2 gap-2.5">
           <div
-            className={`p-3.5 rounded-2xl border ${
+            className={`p-3.5 rounded-2xl border shadow-sm ${
               batteryLow
-                ? "border-rose-500/40 bg-rose-500/10 text-rose-200"
-                : "border-white/10 bg-white/[0.02]"
+                ? "border-rose-300 bg-rose-50 text-rose-900"
+                : "border-sky-200 bg-white/90"
             }`}
           >
-            <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
+            <div className="flex items-center gap-1.5 text-[11px] text-slate-500 font-medium">
               <Battery className="h-3.5 w-3.5" />
               Battery
             </div>
-            <div className="text-lg font-semibold mt-0.5">{batteryPct}%</div>
+            <div className="text-lg font-bold mt-0.5">{batteryPct}%</div>
           </div>
 
-          <div className="p-3.5 rounded-2xl border border-white/10 bg-white/[0.02]">
-            <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
+          <div className="p-3.5 rounded-2xl border border-sky-200 bg-white/90 shadow-sm">
+            <div className="flex items-center gap-1.5 text-[11px] text-slate-500 font-medium">
               <Clock className="h-3.5 w-3.5" />
               Last Ping
             </div>
-            <div className="text-lg font-semibold mt-0.5">{formatLastPing(trip.last_ping_at)}</div>
+            <div className="text-lg font-bold mt-0.5">{formatLastPing(trip.last_ping_at)}</div>
           </div>
 
-          <div className="p-3.5 rounded-2xl border border-white/10 bg-white/[0.02]">
-            <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
+          <div className="p-3.5 rounded-2xl border border-sky-200 bg-white/90 shadow-sm">
+            <div className="flex items-center gap-1.5 text-[11px] text-slate-500 font-medium">
               <CloudFog className="h-3.5 w-3.5" />
               Visibility
             </div>
-            <div className="text-lg font-semibold mt-0.5">{trip.visibility_m ?? 180}m</div>
+            <div className="text-lg font-bold mt-0.5">{trip.visibility_m ?? 180}m</div>
           </div>
 
-          <div className="p-3.5 rounded-2xl border border-white/10 bg-white/[0.02]">
-            <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
+          <div className="p-3.5 rounded-2xl border border-sky-200 bg-white/90 shadow-sm">
+            <div className="flex items-center gap-1.5 text-[11px] text-slate-500 font-medium">
               <Timer className="h-3.5 w-3.5" />
               ETA
             </div>
-            <div className="text-lg font-semibold mt-0.5">{trip.eta_minutes ?? 45} min</div>
+            <div className="text-lg font-bold mt-0.5">{formatEtaTime(trip.eta_minutes ?? 45)}</div>
           </div>
         </section>
+
+        <div
+          className={`px-3.5 py-2.5 rounded-xl border text-xs font-semibold shadow-sm ${
+            risk.level === "red"
+              ? "border-rose-300 bg-rose-50 text-rose-800"
+              : risk.level === "amber"
+              ? "border-amber-300 bg-amber-50 text-amber-900"
+              : "border-emerald-300 bg-emerald-50 text-emerald-800"
+          }`}
+        >
+          {risk.badgeText}
+        </div>
 
         <div className="grid grid-cols-3 gap-2">
           <a
             href={travelerTel}
-            className="flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl border border-white/10 bg-white/[0.03] hover:bg-white/[0.06] text-xs"
+            className="flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl border border-sky-200 bg-white/90 hover:bg-white text-xs font-semibold text-[#0b162c] shadow-sm"
           >
-            <PhoneCall className="h-3.5 w-3.5 text-emerald-400" />
+            <PhoneCall className="h-3.5 w-3.5 text-emerald-600" />
             Traveler
           </a>
           <a
             href={otherGuardian}
-            className="flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl border border-white/10 bg-white/[0.03] hover:bg-white/[0.06] text-xs"
+            className="flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl border border-sky-200 bg-white/90 hover:bg-white text-xs font-semibold text-[#0b162c] shadow-sm"
           >
-            <PhoneCall className="h-3.5 w-3.5 text-sky-400" />
+            <PhoneCall className="h-3.5 w-3.5 text-[#2563eb]" />
             Guardian
           </a>
           <a
             href={lastPinUrl}
             target="_blank"
             rel="noreferrer"
-            className="flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl border border-white/10 bg-white/[0.03] hover:bg-white/[0.06] text-xs text-sky-200"
+            className="flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl border border-sky-200 bg-white/90 hover:bg-white text-xs font-semibold text-[#2563eb] shadow-sm"
           >
             <Navigation className="h-3.5 w-3.5" />
             Last Pin
@@ -353,7 +382,7 @@ export default function WatchPage() {
             type="button"
             disabled={confirming}
             onClick={handleConfirmSafeArrival}
-            className="w-full py-3.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-semibold text-sm flex items-center justify-center gap-2 disabled:opacity-50"
+            className="w-full py-3.5 rounded-xl bg-[#2563eb] hover:bg-blue-700 text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-md shadow-blue-600/20 disabled:opacity-50"
           >
             <CheckCircle2 className="h-4 w-4" />
             {confirming ? "Confirming..." : "Confirm Safe Arrival"}

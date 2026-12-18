@@ -58,21 +58,18 @@ def build_deterministic_briefing(
     watch_url: str,
 ) -> str:
     """Return a calm, fact-only 3-line fallback briefing."""
+    vis_str = f"{visibility_m / 1000:.1f} km" if visibility_m >= 1000 else f"{int(round(visibility_m))}m"
     line1 = (
-        f"Alert ({trigger_reason}): Last pin {lat:.4f},{lon:.4f} at {speed_kmh:.1f} km/h "
-        f"({int(round(deviation_m))}m off-corridor), visibility {int(round(visibility_m))}m, "
-        f"battery {int(round(battery_pct))}% (-{drop_rate_pct_min:.1f}%/min)."
+        f"Trigger: {trigger_reason} — Last seen at {lat:.4f}, {lon:.4f} "
+        f"({speed_kmh:.0f} km/h, {vis_str} visibility, {int(round(battery_pct))}% battery)."
     )
     top2 = shelters[:2]
     if top2:
-        haven_parts = [
-            f"{s['name']} ({s['category']}, {s['distance_km']} km, {s['address']})"
-            for s in top2
-        ]
-        line2 = "Nearest 24/7 safe havens: " + " | ".join(haven_parts) + "."
+        haven_parts = [f"{s['name']} ({s['distance_km']} km)" for s in top2]
+        line2 = "Nearest 24/7 safe havens: " + " and ".join(haven_parts) + "."
     else:
         line2 = "Nearest 24/7 safe havens: Check live dashboard map for nearby shelters."
-    line3 = f"Live zero-login dashboard & actions: {watch_url}"
+    line3 = f"Live dashboard: {watch_url}"
     return "\n".join([line1, line2, line3])
 
 
@@ -135,6 +132,7 @@ def _call_groq_chat(prompt: str, api_key: str) -> str | None:
             "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json",
             "Accept": "application/json",
+            "User-Agent": "Sanjh-Safety-Backend/1.0",
         },
         method="POST",
     )
@@ -234,11 +232,32 @@ def escalate_trip(
         f"Sanjh Alert: {traveler_name} ({trigger_reason}) - {trip_id[:8]}"
     )
 
+    haven_lines = "\n".join(
+        f"  {idx}. {s['name']} ({s['category']}, {s['distance_km']} km, {s.get('opening_hours', '24/7')})\n"
+        f"     {s['address']}"
+        + (f"\n     Phone: {s['phone']}" if s.get("phone") else "")
+        + f"\n     Walk: {s['maps_url']}"
+        for idx, s in enumerate(shelters[:2], start=1)
+    ) or "  Check live dashboard map for nearby 24/7 safe havens."
+
+    sns_message = (
+        f"SANJH SAFETY ALERT - {traveler_name}\n"
+        f"========================================\n"
+        f"Trigger: {trigger_reason}\n"
+        f"Last Pin: {lat:.5f}, {lon:.5f}\n"
+        f"Google Maps: https://www.google.com/maps?q={lat:.5f},{lon:.5f}\n"
+        f"Speed: {speed_kmh:.1f} km/h | Visibility: {int(round(visibility_m))}m\n"
+        f"Battery: {int(round(battery_pct))}% (-{drop_rate:.1f}%/min)\n\n"
+        f"Summary:\n{briefing}\n\n"
+        f"Nearest 24/7 Safe Havens:\n{haven_lines}\n\n"
+        f"Open Live Guardian Dashboard (No Login):\n{watch_url}\n"
+    )
+
     return {
         "trip_id": trip_id,
         "status": new_status,
         "sns_subject": sns_subject,
-        "sns_message": briefing,
+        "sns_message": sns_message,
         "briefing": briefing,
         "shared_shelters": shelters,
         "watch_url": watch_url,

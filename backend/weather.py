@@ -57,6 +57,7 @@ def get_weather_context(
         return {
             "visibility_m": round(vis),
             "is_post_dusk": post_dusk,
+            "temperature_c": 8,
             "sunset_ist": "17:25",
             "source": "demo_override",
         }
@@ -65,7 +66,7 @@ def get_weather_context(
         {
             "latitude": round(lat, 5),
             "longitude": round(lon, 5),
-            "current": "visibility,is_day",
+            "current": "visibility,is_day,temperature_2m",
             "daily": "sunset",
             "timezone": "Asia/Kolkata",
         }
@@ -79,6 +80,7 @@ def get_weather_context(
         current = data.get("current") or {}
         daily = data.get("daily") or {}
         visibility_m = float(current.get("visibility", 10000.0))
+        temperature_c = current.get("temperature_2m")
         is_day = current.get("is_day")
 
         sunset_list = daily.get("sunset") or []
@@ -96,6 +98,7 @@ def get_weather_context(
         return {
             "visibility_m": round(visibility_m),
             "is_post_dusk": bool(is_post_dusk),
+            "temperature_c": round(float(temperature_c), 1) if temperature_c is not None else None,
             "sunset_ist": sunset_label,
             "source": "open_meteo",
         }
@@ -106,6 +109,7 @@ def get_weather_context(
         return {
             "visibility_m": 1000,
             "is_post_dusk": is_post_dusk,
+            "temperature_c": None,
             "sunset_ist": "17:25",
             "source": "fallback",
         }

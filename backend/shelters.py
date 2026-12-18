@@ -13,7 +13,9 @@ from typing import Any
 
 GEOAPIFY_PLACES_URL = "https://api.geoapify.com/v2/places"
 DEFAULT_CATEGORIES = (
-    "service.police,healthcare,service.vehicle.fuel,public_transport,service.fire_station"
+    "service.police,healthcare.hospital,healthcare.pharmacy,service.vehicle.fuel,"
+    "commercial.convenience,commercial.supermarket,catering.restaurant,catering.cafe,"
+    "accommodation.hotel,public_transport,service.fire_station"
 )
 FALLBACK_DATA_PATH = Path(__file__).resolve().parent / "data" / "shelters_ropar_patiala.json"
 
@@ -50,10 +52,18 @@ def _normalize_category(raw_categories: list[str] | str | None) -> str:
 
     if "police" in joined or "fire_station" in joined:
         return "police" if "police" in joined else "fire_station"
+    if "pharmacy" in joined:
+        return "pharmacy"
     if "health" in joined or "hospital" in joined:
         return "hospital"
     if "fuel" in joined:
         return "fuel"
+    if "hotel" in joined or "accommodation" in joined:
+        return "hotel"
+    if "commercial" in joined or "supermarket" in joined or "convenience" in joined:
+        return "shop"
+    if "catering" in joined or "restaurant" in joined or "cafe" in joined:
+        return "cafe"
     if "public_transport" in joined or "transit" in joined or "bus" in joined or "rail" in joined or "train" in joined:
         return "transit"
     return "safe_haven"
@@ -74,6 +84,8 @@ def _format_shelter(
     origin_lat: float,
     origin_lon: float,
     source: str,
+    phone: str = "",
+    opening_hours: str = "",
 ) -> dict[str, Any]:
     dist_m = round(haversine_m(origin_lat, origin_lon, lat, lon))
     return {
@@ -81,6 +93,8 @@ def _format_shelter(
         "name": name,
         "category": category,
         "address": address,
+        "phone": phone,
+        "opening_hours": opening_hours or "24/7 / Check local",
         "lat": round(lat, 6),
         "lon": round(lon, 6),
         "distance_m": dist_m,
@@ -130,6 +144,10 @@ def _query_geoapify(
         )
         category = _normalize_category(props.get("categories"))
         place_id = str(props.get("place_id") or f"geoapify-{idx}")
+        contact = props.get("contact") or {}
+        raw_ds = (props.get("datasource") or {}).get("raw") or {}
+        phone = str(contact.get("phone") or raw_ds.get("phone") or raw_ds.get("contact:phone") or "").strip()
+        opening_hours = str(props.get("opening_hours") or raw_ds.get("opening_hours") or "").strip()
         results.append(
             _format_shelter(
                 item_id=place_id,
@@ -141,6 +159,8 @@ def _query_geoapify(
                 origin_lat=lat,
                 origin_lon=lon,
                 source="geoapify",
+                phone=phone,
+                opening_hours=opening_hours,
             )
         )
     return results
@@ -149,26 +169,30 @@ def _query_geoapify(
 def find_nearest_shelters(
     lat: float,
     lon: float,
-    limit: int = 3,
-    radius_m: int = 5000,
+    limit: int = 5,
+    radius_m: int = 1000,
     timeout: float = 4.0,
 ) -> list[dict[str, Any]]:
-    """Return top `limit` nearest shelters sorted by distance, falling back to local JSON."""
+    """Return top `limit` nearest shelters within 1 km first, falling back to 2.5 km or local JSON."""
     api_key = os.environ.get("GEOAPIFY_API_KEY", "").strip()
     shelters: list[dict[str, Any]] = []
 
     if api_key:
-        try:
-            shelters = _query_geoapify(
-                lat=lat,
-                lon=lon,
-                api_key=api_key,
-                radius_m=radius_m,
-                limit=10,
-                timeout=timeout,
-            )
-        except (urllib.error.URLError, TimeoutError, ValueError, KeyError, OSError):
-            shelters = []
+        for search_radius in (radius_m, max(radius_m, 2500)):
+            try:
+                shelters = _query_geoapify(
+                    lat=lat,
+                    lon=lon,
+                    api_key=api_key,
+                    radius_m=search_radius,
+                    limit=15,
+                    timeout=timeout,
+                )
+                if shelters:
+                    break
+            except (urllib.error.URLError, TimeoutError, ValueError, KeyError, OSError):
+                shelters = []
+                break
 
     if not shelters:
         fallback_items = _load_fallback_shelters()
@@ -183,6 +207,8 @@ def find_nearest_shelters(
                 origin_lat=lat,
                 origin_lon=lon,
                 source="offline_fallback",
+                phone=str(item.get("phone", "")),
+                opening_hours="24/7" if item.get("open_24_7") else "",
             )
             for item in fallback_items
         ]

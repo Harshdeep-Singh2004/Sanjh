@@ -123,7 +123,7 @@ def handle_trip_start(body: dict[str, Any]) -> dict[str, Any]:
     now_ts = int(time.time())
     timeout_seconds = get_timeout_seconds(mode, demo_preset=demo_preset)
     weather = get_weather_context(lat=lat, lon=lon, demo_preset=demo_preset)
-    shelters = find_nearest_shelters(lat=lat, lon=lon, limit=3)
+    shelters = find_nearest_shelters(lat=lat, lon=lon, limit=5)
 
     item: dict[str, Any] = {
         "trip_id": trip_id,
@@ -144,6 +144,7 @@ def handle_trip_start(body: dict[str, Any]) -> dict[str, Any]:
         "battery_pct": battery_pct,
         "battery_drop_rate": 0.0,
         "visibility_m": weather["visibility_m"],
+        "temperature_c": weather.get("temperature_c"),
         "is_post_dusk": weather["is_post_dusk"],
         "sunset_ist": weather["sunset_ist"],
         "trail": [{"lat": lat, "lon": lon, "ts": now_ts, "speed_kmh": 0.0}],
@@ -248,12 +249,12 @@ def handle_trip_heartbeat(body: dict[str, Any]) -> dict[str, Any]:
     if status == "FOG_DELAY":
         eta_minutes = max(eta_minutes, int((trip.get("expected_minutes") or 45) * 1.4))
 
-    shelters = find_nearest_shelters(lat=lat, lon=lon, limit=3)
+    shelters = find_nearest_shelters(lat=lat, lon=lon, limit=5)
 
     update_expr = (
         "SET #st = :st, last_lat = :lat, last_lon = :lon, speed_kmh = :spd, "
         "deviation_m = :dev, battery_pct = :bat, battery_drop_rate = :bdr, "
-        "visibility_m = :vis, is_post_dusk = :dusk, trail = :trl, "
+        "visibility_m = :vis, temperature_c = :tmp, is_post_dusk = :dusk, trail = :trl, "
         "last_ping_at = :ts, eta_minutes = :eta, status_reason = :rsn, "
         "shared_shelters = :sh"
     )
@@ -266,6 +267,7 @@ def handle_trip_heartbeat(body: dict[str, Any]) -> dict[str, Any]:
         ":bat": battery_pct,
         ":bdr": drop_rate,
         ":vis": weather["visibility_m"],
+        ":tmp": weather.get("temperature_c"),
         ":dusk": weather["is_post_dusk"],
         ":trl": trail,
         ":ts": now_ts,
@@ -300,6 +302,7 @@ def handle_trip_heartbeat(body: dict[str, Any]) -> dict[str, Any]:
             "deviation_m": deviation_m,
             "battery_drop_rate": drop_rate,
             "visibility_m": weather["visibility_m"],
+            "temperature_c": weather.get("temperature_c"),
             "is_post_dusk": weather["is_post_dusk"],
             "eta_minutes": eta_minutes,
             "shared_shelters": shelters,
@@ -387,6 +390,7 @@ def handle_get_trip(trip_id: str) -> dict[str, Any]:
         "battery_pct": trip.get("battery_pct"),
         "battery_drop_rate": trip.get("battery_drop_rate"),
         "visibility_m": trip.get("visibility_m"),
+        "temperature_c": trip.get("temperature_c"),
         "is_post_dusk": trip.get("is_post_dusk"),
         "sunset_ist": trip.get("sunset_ist"),
         "eta_minutes": trip.get("eta_minutes"),
@@ -405,7 +409,7 @@ def handle_get_safehouses(query_params: dict[str, Any]) -> dict[str, Any]:
     except (TypeError, ValueError):
         return _json_response(400, {"error": "Valid lat and lon query parameters are required"})
 
-    shelters = find_nearest_shelters(lat=lat, lon=lon, limit=3)
+    shelters = find_nearest_shelters(lat=lat, lon=lon, limit=5)
     trip_id = str(query_params.get("trip_id") or "").strip()
     if trip_id:
         table = _get_table()
