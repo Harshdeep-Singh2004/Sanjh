@@ -56,7 +56,7 @@ export default function LandingPage() {
   const navigate = useNavigate();
   const initial = loadSavedGuardians();
 
-  const [destination, setDestination] = useState("Patiala Bus Stand");
+  const [destination, setDestination] = useState("");
   const [destCoords, setDestCoords] = useState(null);
   const [mapPickerOpen, setMapPickerOpen] = useState(false);
   const [pinPos, setPinPos] = useState([30.3398, 76.4017]);
@@ -72,7 +72,7 @@ export default function LandingPage() {
   const [durationMinutes, setDurationMinutes] = useState(0);
   const expectedMinutes = durationHours * 60 + durationMinutes;
   const [mode, setMode] = useState("two_wheeler");
-  const [travelerName, setTravelerName] = useState("Harshdeep");
+  const [travelerName, setTravelerName] = useState("");
   const [travelerPhone, setTravelerPhone] = useState("");
   const [g1, setG1] = useState(initial.g1);
   const [g2, setG2] = useState(initial.g2);
