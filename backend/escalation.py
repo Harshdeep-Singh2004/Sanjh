@@ -27,6 +27,25 @@ def format_trigger_label(trigger_reason: str) -> str:
     return HUMAN_TRIGGER_LABELS.get(trigger_reason, trigger_reason.replace("_", " ").title())
 
 
+def reverse_geocode_landmark(lat: float, lon: float, timeout: float = 2.5) -> str:
+    """Resolve coordinates to a readable nearby landmark/street using Nominatim."""
+    url = f"https://nominatim.openstreetmap.org/reverse?format=json&lat={lat:.5f}&lon={lon:.5f}"
+    req = urllib.request.Request(
+        url,
+        headers={"Accept": "application/json", "User-Agent": "Sanjh-Safety-Backend/1.0"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        display = str(data.get("display_name") or "").strip()
+        if display:
+            parts = [p.strip() for p in display.split(",") if p.strip()]
+            return ", ".join(parts[:3])
+    except (urllib.error.URLError, TimeoutError, ValueError, OSError):
+        pass
+    return f"{lat:.4f}, {lon:.4f}"
+
+
 def sanitize_sns_subject(raw_subject: str) -> str:
     """Return UTF-8 single-line SNS subject strictly under 100 characters."""
     cleaned = re.sub(r"[\x00-\x1f\x7f]+", " ", raw_subject)
@@ -240,29 +259,36 @@ def escalate_trip(
 
     traveler_name = trip.get("traveler_name") or "Traveler"
     human_reason = format_trigger_label(trigger_reason)
+    landmark = reverse_geocode_landmark(lat, lon)
     sns_subject = sanitize_sns_subject(
         f"Sanjh Alert: {traveler_name} - {human_reason}"
     )
 
     haven_lines = "\n".join(
-        f"  {idx}. {s['name']} ({s['category']}, {s['distance_km']} km, {s.get('opening_hours', '24/7')})\n"
-        f"     {s['address']}"
-        + (f"\n     Phone: {s['phone']}" if s.get("phone") else "")
+        f"  {idx}. {s['name']} ({s['category'].upper()}, {s['distance_km']} km, {s.get('opening_hours', '24/7')})\n"
+        f"     Address: {s['address']}"
+        + (f"\n     Phone: {s['phone']}" if s.get("phone") else (f"\n     Emergency: {s['emergency_phone']}" if s.get("emergency_phone") else ""))
         + f"\n     Walk: {s['maps_url']}"
         for idx, s in enumerate(shelters[:2], start=1)
     ) or "  Check live dashboard map for nearby 24/7 safe havens."
 
     sns_message = (
-        f"SANJH SAFETY ALERT - {traveler_name}\n"
-        f"========================================\n"
-        f"Reason: {human_reason}\n"
-        f"Last Pin: {lat:.5f}, {lon:.5f}\n"
-        f"Google Maps: https://www.google.com/maps?q={lat:.5f},{lon:.5f}\n"
-        f"Speed: {speed_kmh:.1f} km/h | Visibility: {int(round(visibility_m))}m\n"
-        f"Battery: {int(round(battery_pct))}% (-{drop_rate:.1f}%/min)\n\n"
-        f"Summary:\n{briefing}\n\n"
-        f"Nearest 24/7 Safe Havens:\n{haven_lines}\n\n"
-        f"Open Live Guardian Dashboard (No Login):\n{watch_url}\n"
+        f"SANJH SAFETY ALERT — {traveler_name.upper()}\n"
+        f"==================================================\n\n"
+        f"ALERT REASON : {human_reason}\n"
+        f"NEAR LOCATION: {landmark}\n"
+        f"COORDINATES  : {lat:.5f}, {lon:.5f}\n"
+        f"GOOGLE MAPS  : https://www.google.com/maps?q={lat:.5f},{lon:.5f}\n"
+        f"TELEMETRY    : {speed_kmh:.1f} km/h | Visibility {int(round(visibility_m))}m | Battery {int(round(battery_pct))}%\n\n"
+        f"SITUATION SUMMARY\n"
+        f"-----------------\n"
+        f"{briefing}\n\n"
+        f"NEAREST SAFE PLACES\n"
+        f"-------------------\n"
+        f"{haven_lines}\n\n"
+        f"LIVE GUARDIAN DASHBOARD (NO LOGIN)\n"
+        f"----------------------------------\n"
+        f"{watch_url}\n"
     )
 
     return {

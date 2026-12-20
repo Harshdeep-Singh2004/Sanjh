@@ -172,7 +172,7 @@ export default function LandingPage() {
           navigator.geolocation.getCurrentPosition(
             (pos) => resolve({ lat: pos.coords.latitude, lon: pos.coords.longitude }),
             () => resolve(null),
-            { enableHighAccuracy: true, timeout: 3500, maximumAge: 10000 }
+            { enableHighAccuracy: true, timeout: 7000, maximumAge: 60000 }
           );
         });
       }
@@ -280,7 +280,7 @@ export default function LandingPage() {
             </span>
           </div>
           <h1 className="font-display text-3xl sm:text-5xl font-bold tracking-tight text-[#0b162c] leading-[1.05]">
-            SANJH SAFETY WATCH
+            SANJH SAFETY COMPANION
           </h1>
           <p className="text-sm text-slate-600 max-w-xl leading-relaxed">
             Cloud-backed winter travel safety. Even if your phone loses signal in dense fog or powers

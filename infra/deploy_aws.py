@@ -302,6 +302,11 @@ def main() -> None:
                     "Action": ["states:StartExecution", "states:SendTaskSuccess"],
                     "Resource": "*",
                 },
+                {
+                    "Effect": "Allow",
+                    "Action": ["sns:Publish"],
+                    "Resource": sns_topic_arn,
+                },
             ],
         },
     )
@@ -357,6 +362,8 @@ def main() -> None:
         "DYNAMODB_TABLE": table_name,
         "GEOAPIFY_API_KEY": env_cfg.get("GEOAPIFY_API_KEY", ""),
         "STATE_MACHINE_ARN": sm_arn,
+        "SNS_TOPIC_ARN": sns_topic_arn,
+        "APP_BASE_URL": env_cfg.get("APP_BASE_URL", "https://main.d484azkd6ignu.amplifyapp.com"),
         "TEST_MODE": env_cfg.get("TEST_MODE", "true"),
     }
     ensure_lambda(

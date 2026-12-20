@@ -11,8 +11,34 @@ export function formatStatusLabel(status) {
   return HUMAN_STATUS_LABELS[status] || "On Route · Safe";
 }
 
-export function formatEtaTime(etaMinutes) {
-  const target = new Date(Date.now() + (Number(etaMinutes) || 45) * 60000);
+export function formatVisibilityTier(visibilityM, isPostDusk = false) {
+  const v = Number(visibilityM);
+  if (Number.isNaN(v)) return "Clear";
+  if (v < 200) return "Very Foggy";
+  if (v < 1000) return "Foggy";
+  if (v < 4000) return "Hazy";
+  return isPostDusk ? "Clear Night" : "Sunny / Clear";
+}
+
+export function parseSimTimeToMs(simTimeStr) {
+  if (!simTimeStr || typeof simTimeStr !== "string" || !simTimeStr.includes(":")) return null;
+  const [hStr, mStr] = simTimeStr.trim().split(":");
+  const h = Number(hStr);
+  const m = Number(mStr);
+  if (Number.isNaN(h) || Number.isNaN(m)) return null;
+  const now = new Date();
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate(), h, m, 0, 0).getTime();
+}
+
+export function formatSimClock(simTimeStr) {
+  const ms = parseSimTimeToMs(simTimeStr);
+  if (ms == null) return null;
+  return new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", hour12: true });
+}
+
+export function formatEtaTime(etaMinutes, baseNowMs = null) {
+  const anchor = baseNowMs != null ? Number(baseNowMs) : Date.now();
+  const target = new Date(anchor + (Number(etaMinutes) || 45) * 60000);
   return target.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", hour12: true });
 }
 
@@ -51,11 +77,12 @@ function parseSunsetToday(raw) {
   return new Date(now.getFullYear(), now.getMonth(), now.getDate(), hours, minutes, 0, 0);
 }
 
-export function computeTravelRisk({ etaMinutes = 45, sunsetRaw = "17:25", visibilityM = 1000 }) {
-  const etaDate = new Date(Date.now() + (Number(etaMinutes) || 45) * 60000);
+export function computeTravelRisk({ etaMinutes = 45, sunsetRaw = "17:25", visibilityM = 1000, baseNowMs = null }) {
+  const anchor = baseNowMs != null ? Number(baseNowMs) : Date.now();
+  const etaDate = new Date(anchor + (Number(etaMinutes) || 45) * 60000);
   const sunsetDate = parseSunsetToday(sunsetRaw);
   const sunsetLabel = formatSunsetDisplay(sunsetRaw);
-  const etaLabel = formatEtaTime(etaMinutes);
+  const etaLabel = formatEtaTime(etaMinutes, anchor);
 
   if (visibilityM != null && Number(visibilityM) < 200) {
     return {

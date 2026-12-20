@@ -1,5 +1,6 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
+  Circle,
   CircleMarker,
   MapContainer,
   Polyline,
@@ -10,6 +11,7 @@ import {
 import {
   AlertTriangle,
   CheckCircle2,
+  Copy,
   ExternalLink,
   Navigation,
   Pause,
@@ -31,15 +33,18 @@ function MapClickHandler({ onMapClick }) {
 }
 
 export default function DemoPage() {
-  const [pinTarget, setPinTarget] = useState("start"); // "start" | "dest" | "guardian"
+  const [pinTarget, setPinTarget] = useState("start"); // setup: "start"|"dest"|"guardian"; active: "traveler"|"guardian"
+  const [activeMoveTarget, setActiveMoveTarget] = useState("traveler");
   const [startPos, setStartPos] = useState([30.9686, 76.4733]); // IIT Ropar
   const [destPos, setDestPos] = useState([30.3398, 76.4017]); // Patiala
-  const [guardianPos, setGuardianPos] = useState([30.352, 76.385]); // Guardian near Patiala
+  const [guardianPos, setGuardianPos] = useState([30.352, 76.385]);
 
   const [travelerName, setTravelerName] = useState("Harshdeep");
   const [destinationName, setDestinationName] = useState("Patiala Bus Stand");
   const [mode, setMode] = useState("two_wheeler");
   const [demoTimeoutSec, setDemoTimeoutSec] = useState(30);
+  const [pingIntervalSec, setPingIntervalSec] = useState(8);
+  const [offRouteRadiusM, setOffRouteRadiusM] = useState(600);
   const [g1Email, setG1Email] = useState("HarshDSingh7689+guardian1@gmail.com");
   const [g2Email, setG2Email] = useState("HarshDSingh7689+guardian2@gmail.com");
 
@@ -52,17 +57,69 @@ export default function DemoPage() {
   const [speedKmh, setSpeedKmh] = useState(35);
   const [visibilityM, setVisibilityM] = useState(1200);
   const [batteryPct, setBatteryPct] = useState(72);
+  const [simTime, setSimTime] = useState("17:30");
+  const [expectedMinutes, setExpectedMinutes] = useState(60);
   const [isPostDusk, setIsPostDusk] = useState(true);
   const [autoPing, setAutoPing] = useState(true);
   const [silenceSec, setSilenceSec] = useState(0);
   const [shelters, setShelters] = useState([]);
   const [busy, setBusy] = useState(false);
   const [logMsg, setLogMsg] = useState("");
+  const slideTimerRef = useRef(null);
+
+  const sendDemoHeartbeat = useCallback(
+    async (overrides = {}) => {
+      if (!tripId || !isApiConfigured()) return;
+      const lat = overrides.lat ?? travelerPos[0];
+      const lon = overrides.lon ?? travelerPos[1];
+      const gLat = overrides.demo_guardian_lat ?? guardianPos[0];
+      const gLon = overrides.demo_guardian_lon ?? guardianPos[1];
+      try {
+        const res = await sendHeartbeat({
+          trip_id: tripId,
+          lat,
+          lon,
+          speed_kmh: overrides.speed_kmh ?? speedKmh,
+          battery_pct: overrides.battery_pct ?? batteryPct,
+          visibility_override_m: overrides.visibility_override_m ?? visibilityM,
+          is_post_dusk_override: overrides.is_post_dusk_override ?? isPostDusk,
+          demo_sim_time: overrides.demo_sim_time ?? simTime,
+          silent_escalation: Boolean(overrides.silent_escalation),
+          demo_off_route_m: overrides.demo_off_route_m ?? offRouteRadiusM,
+          demo_guardian_lat: gLat,
+          demo_guardian_lon: gLon,
+          timestamp: Math.floor(Date.now() / 1000),
+        });
+        setTripStatus(res.status);
+        setStatusReason(res.reason || "");
+        if (Array.isArray(res.shared_shelters)) setShelters(res.shared_shelters);
+        setSilenceSec(0);
+        setLogMsg(`Synced → ${formatStatusLabel(res.status)}`);
+      } catch (err) {
+        setLogMsg(err.message || "Heartbeat failed");
+      }
+    },
+    [tripId, travelerPos, guardianPos, speedKmh, batteryPct, visibilityM, isPostDusk, simTime, offRouteRadiusM]
+  );
+
+  const applySimTime = (nextTime, syncNow = false) => {
+    setSimTime(nextTime);
+    const dusk = nextTime >= "17:25" || nextTime < "06:00";
+    setIsPostDusk(dusk);
+    if (syncNow && tripId) {
+      sendDemoHeartbeat({ demo_sim_time: nextTime, is_post_dusk_override: dusk });
+    }
+  };
 
   const handleMapClick = (lat, lon) => {
     if (tripId) {
-      setTravelerPos([lat, lon]);
-      sendDemoHeartbeat({ lat, lon });
+      if (activeMoveTarget === "guardian") {
+        setGuardianPos([lat, lon]);
+        sendDemoHeartbeat({ demo_guardian_lat: lat, demo_guardian_lon: lon });
+      } else {
+        setTravelerPos([lat, lon]);
+        sendDemoHeartbeat({ lat, lon });
+      }
       return;
     }
     if (pinTarget === "start") {
@@ -75,50 +132,20 @@ export default function DemoPage() {
     }
   };
 
-  const sendDemoHeartbeat = useCallback(
-    async (overrides = {}) => {
-      if (!tripId || !isApiConfigured()) return;
-      const lat = overrides.lat ?? travelerPos[0];
-      const lon = overrides.lon ?? travelerPos[1];
-      try {
-        const res = await sendHeartbeat({
-          trip_id: tripId,
-          lat,
-          lon,
-          speed_kmh: overrides.speed_kmh ?? speedKmh,
-          battery_pct: overrides.battery_pct ?? batteryPct,
-          visibility_override_m: overrides.visibility_override_m ?? visibilityM,
-          is_post_dusk_override: overrides.is_post_dusk_override ?? isPostDusk,
-          silent_escalation: Boolean(overrides.silent_escalation),
-          timestamp: Math.floor(Date.now() / 1000),
-        });
-        setTripStatus(res.status);
-        setStatusReason(res.reason || "");
-        if (Array.isArray(res.shared_shelters)) setShelters(res.shared_shelters);
-        setSilenceSec(0);
-        setLogMsg(`Ping sent → ${formatStatusLabel(res.status)}`);
-      } catch (err) {
-        setLogMsg(err.message || "Heartbeat failed");
-      }
-    },
-    [tripId, travelerPos, speedKmh, batteryPct, visibilityM, isPostDusk]
-  );
-
-  // Auto-ping loop when autoPing is ON; counts silence seconds when OFF
+  // Auto-ping loop using Ping Time Controller interval; counts silence seconds when paused
   useEffect(() => {
     if (!tripId || tripStatus === "COMPLETED" || tripStatus === "ESCALATED") return;
     if (autoPing) {
-      const intervalMs = demoTimeoutSec <= 45 ? 8000 : 15000;
       const t = setInterval(() => {
         sendDemoHeartbeat();
-      }, intervalMs);
+      }, Number(pingIntervalSec) * 1000);
       return () => clearInterval(t);
     }
     const secTimer = setInterval(() => {
       setSilenceSec((s) => s + 1);
     }, 1000);
     return () => clearInterval(secTimer);
-  }, [tripId, tripStatus, autoPing, demoTimeoutSec, sendDemoHeartbeat]);
+  }, [tripId, tripStatus, autoPing, pingIntervalSec, sendDemoHeartbeat]);
 
   const handleStartDemo = async () => {
     setBusy(true);
@@ -127,7 +154,7 @@ export default function DemoPage() {
       const res = await startTrip({
         mode,
         destination: destinationName.trim() || "Patiala",
-        expected_minutes: 60,
+        expected_minutes: Number(expectedMinutes) || 60,
         traveler_name: travelerName.trim() || "Traveler",
         start_lat: startPos[0],
         start_lon: startPos[1],
@@ -135,6 +162,10 @@ export default function DemoPage() {
         dest_lon: destPos[1],
         battery_pct: batteryPct,
         demo_timeout_seconds: Number(demoTimeoutSec),
+        demo_off_route_m: Number(offRouteRadiusM),
+        demo_guardian_lat: guardianPos[0],
+        demo_guardian_lon: guardianPos[1],
+        demo_sim_time: simTime,
         guardians: [
           { slot: 1, name: "Guardian 1", email: g1Email.trim(), phone: "+919876543210" },
           { slot: 2, name: "Guardian 2", email: g2Email.trim(), phone: "+919876500000" },
@@ -147,7 +178,22 @@ export default function DemoPage() {
       setRoutePct(0);
       setSilenceSec(0);
       setAutoPing(true);
-      setLogMsg(`Demo trip started (${res.trip_id}) · Timeout ${res.timeout_seconds}s`);
+      setLogMsg(`Started (${res.trip_id}) · Timeout ${res.timeout_seconds}s`);
+      // Sync initial simulated time & weather immediately
+      sendHeartbeat({
+        trip_id: res.trip_id,
+        lat: startPos[0],
+        lon: startPos[1],
+        speed_kmh: speedKmh,
+        battery_pct: batteryPct,
+        visibility_override_m: visibilityM,
+        is_post_dusk_override: isPostDusk,
+        demo_sim_time: simTime,
+        demo_off_route_m: offRouteRadiusM,
+        demo_guardian_lat: guardianPos[0],
+        demo_guardian_lon: guardianPos[1],
+        timestamp: Math.floor(Date.now() / 1000),
+      }).catch(() => {});
     } catch (err) {
       setLogMsg(err.message || "Failed to start demo trip");
     } finally {
@@ -161,13 +207,16 @@ export default function DemoPage() {
     const lat = startPos[0] + (destPos[0] - startPos[0]) * f;
     const lon = startPos[1] + (destPos[1] - startPos[1]) * f;
     setTravelerPos([lat, lon]);
-    sendDemoHeartbeat({ lat, lon });
+    clearTimeout(slideTimerRef.current);
+    slideTimerRef.current = setTimeout(() => {
+      sendDemoHeartbeat({ lat, lon });
+    }, 250);
   };
 
   const handleJumpOffRoute = () => {
-    // Move ~1.5 km east of current position and drop speed to 0
-    const nextLat = travelerPos[0] + 0.012;
-    const nextLon = travelerPos[1] + 0.015;
+    const offsetDeg = Math.max(0.008, (Number(offRouteRadiusM) + 400) / 111000);
+    const nextLat = travelerPos[0] + offsetDeg;
+    const nextLon = travelerPos[1] + offsetDeg;
     setTravelerPos([nextLat, nextLon]);
     setSpeedKmh(0);
     setVisibilityM(120);
@@ -182,9 +231,13 @@ export default function DemoPage() {
     setLogMsg("Trip marked Arrived Safely");
   };
 
-  const watchUrl = tripId
-    ? `/watch/${tripId}?glat=${guardianPos[0].toFixed(5)}&glon=${guardianPos[1].toFixed(5)}`
-    : "#";
+  const phone1Url = tripId ? `${window.location.origin}/demo_ride/${tripId}` : "";
+  const phone2Url = tripId ? `${window.location.origin}/demo_guardian/${tripId}` : "";
+
+  const copyUrl = (url, label) => {
+    navigator.clipboard?.writeText(url);
+    setLogMsg(`Copied ${label} URL`);
+  };
 
   return (
     <div className="min-h-[100dvh] winter-snow-bg text-[#0b162c] flex flex-col">
@@ -194,7 +247,7 @@ export default function DemoPage() {
             <ShieldCheck className="h-4 w-4" />
           </div>
           <div>
-            <span className="font-display font-bold text-sm">Sanjh Presentation Studio</span>
+            <span className="font-display font-bold text-sm">Sanjh PC Remote Studio</span>
             <span className="ml-2 text-[11px] font-mono px-2 py-0.5 rounded bg-sky-100 text-sky-900">
               /demo
             </span>
@@ -212,19 +265,17 @@ export default function DemoPage() {
             className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-sky-200 bg-white text-xs font-semibold text-slate-700"
           >
             <RotateCcw className="h-3.5 w-3.5" />
-            Reset
+            New Demo
           </button>
         )}
       </header>
 
-      <main className="flex-1 max-w-5xl w-full mx-auto p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-5">
+      <main className="flex-1 max-w-6xl w-full mx-auto p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-5">
         {/* Interactive Map Column */}
         <section className="lg:col-span-7 rounded-2xl border border-sky-200 bg-white/95 overflow-hidden shadow-sm flex flex-col">
           {!tripId ? (
             <div className="p-3 border-b border-sky-100 flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-slate-700">
-                Click map to place:
-              </span>
+              <span className="text-xs font-semibold text-slate-700">Click map to place:</span>
               <div className="flex gap-1.5">
                 {[
                   { id: "start", label: "Traveler Start" },
@@ -247,15 +298,39 @@ export default function DemoPage() {
               </div>
             </div>
           ) : (
-            <div className="p-3 border-b border-sky-100 flex items-center justify-between text-xs">
-              <span className="font-semibold text-[#0b162c]">
-                Click anywhere on the map to move {travelerName} live
+            <div className="p-3 border-b border-sky-100 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-1.5">
+                <span className="font-semibold text-slate-600">Click map to move:</span>
+                <button
+                  type="button"
+                  onClick={() => setActiveMoveTarget("traveler")}
+                  className={`px-2.5 py-1 rounded-lg font-semibold ${
+                    activeMoveTarget === "traveler"
+                      ? "bg-[#2563eb] text-white"
+                      : "bg-sky-50 text-slate-700 border border-sky-200"
+                  }`}
+                >
+                  Traveler
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveMoveTarget("guardian")}
+                  className={`px-2.5 py-1 rounded-lg font-semibold ${
+                    activeMoveTarget === "guardian"
+                      ? "bg-amber-500 text-white"
+                      : "bg-sky-50 text-slate-700 border border-sky-200"
+                  }`}
+                >
+                  Guardian
+                </button>
+              </div>
+              <span className="font-mono text-sky-800 font-semibold">
+                {formatStatusLabel(tripStatus)}
               </span>
-              <span className="font-mono text-sky-700">{formatStatusLabel(tripStatus)}</span>
             </div>
           )}
 
-          <div className="h-80 sm:h-[430px] w-full">
+          <div className="h-80 sm:h-[480px] w-full">
             <MapContainer center={startPos} zoom={9} className="h-full w-full">
               <TileLayer
                 url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
@@ -270,6 +345,13 @@ export default function DemoPage() {
               <Polyline
                 positions={[guardianPos, tripId ? travelerPos : startPos]}
                 pathOptions={{ color: "#f59e0b", weight: 2, dashArray: "4 6" }}
+              />
+
+              {/* Off-Route Radius visual ring around current traveler position */}
+              <Circle
+                center={tripId ? travelerPos : startPos}
+                radius={Number(offRouteRadiusM)}
+                pathOptions={{ color: "#2563eb", fillColor: "#3b82f6", fillOpacity: 0.08, weight: 1 }}
               />
 
               <CircleMarker
@@ -333,8 +415,8 @@ export default function DemoPage() {
           </div>
         </section>
 
-        {/* Controls Column */}
-        <section className="lg:col-span-5 rounded-2xl border border-sky-200 bg-white/95 p-5 space-y-4 shadow-sm">
+        {/* PC Remote Control Column */}
+        <section className="lg:col-span-5 rounded-2xl border border-sky-200 bg-white/95 p-5 space-y-4 shadow-sm overflow-y-auto">
           {!tripId ? (
             <>
               <h2 className="font-display text-lg font-bold">1. Configure Demo Trip</h2>
@@ -374,7 +456,7 @@ export default function DemoPage() {
                     </select>
                   </label>
                   <label className="block">
-                    <span className="text-slate-600 font-semibold">Demo Timeout (sec)</span>
+                    <span className="text-slate-600 font-semibold">Cloud Timeout (sec)</span>
                     <input
                       type="number"
                       min={15}
@@ -387,7 +469,96 @@ export default function DemoPage() {
                 </div>
 
                 <label className="block">
-                  <span className="text-slate-600 font-semibold">Guardian 1 Email (SNS)</span>
+                  <div className="flex justify-between font-semibold text-slate-600 mb-1">
+                    <span>Off-Route Radius</span>
+                    <span className="font-mono">{offRouteRadiusM}m</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={200}
+                    max={3000}
+                    step={100}
+                    value={offRouteRadiusM}
+                    onChange={(e) => setOffRouteRadiusM(Number(e.target.value))}
+                    className="w-full accent-[#2563eb]"
+                  />
+                </label>
+
+                <div className="block space-y-2 p-2.5 rounded-xl bg-sky-50 border border-sky-200">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-slate-700 font-semibold">Simulated Current Time</span>
+                    <span
+                      className={`text-[10px] font-mono px-2 py-0.5 rounded-full ${
+                        isPostDusk
+                          ? "bg-indigo-600 text-white"
+                          : "bg-amber-100 text-amber-900 border border-amber-200"
+                      }`}
+                    >
+                      {isPostDusk ? "After Sunset" : "Daylight"}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="time"
+                      value={simTime}
+                      onChange={(e) => applySimTime(e.target.value, false)}
+                      className="w-full rounded-lg bg-white border border-sky-200 px-2.5 py-1.5 font-mono text-xs"
+                    />
+                    <div className="flex items-center gap-1 rounded-lg bg-white border border-sky-200 px-2 py-1">
+                      <select
+                        value={Math.floor(expectedMinutes / 60)}
+                        onChange={(e) =>
+                          setExpectedMinutes(Number(e.target.value) * 60 + (expectedMinutes % 60))
+                        }
+                        className="bg-transparent text-xs font-mono outline-none"
+                      >
+                        {[0, 1, 2, 3, 4, 5, 6].map((h) => (
+                          <option key={h} value={h}>
+                            {String(h).padStart(2, "0")}h
+                          </option>
+                        ))}
+                      </select>
+                      <span className="text-slate-400 font-bold">:</span>
+                      <select
+                        value={expectedMinutes % 60}
+                        onChange={(e) =>
+                          setExpectedMinutes(Math.floor(expectedMinutes / 60) * 60 + Number(e.target.value))
+                        }
+                        className="bg-transparent text-xs font-mono outline-none"
+                      >
+                        {[0, 10, 15, 20, 30, 45, 50].map((m) => (
+                          <option key={m} value={m}>
+                            {String(m).padStart(2, "0")}m
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-4 gap-1">
+                    {[
+                      { label: "11:30 AM", val: "11:30" },
+                      { label: "5:15 PM", val: "17:15" },
+                      { label: "5:30 PM", val: "17:30" },
+                      { label: "7:30 PM", val: "19:30" },
+                    ].map((preset) => (
+                      <button
+                        key={preset.val}
+                        type="button"
+                        onClick={() => applySimTime(preset.val, false)}
+                        className={`py-1 rounded-md text-[10px] font-semibold transition ${
+                          simTime === preset.val
+                            ? "bg-[#2563eb] text-white"
+                            : "bg-white text-slate-600 border border-sky-200 hover:text-[#0b162c]"
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <label className="block">
+                  <span className="text-slate-600 font-semibold">Guardian 1 Email</span>
                   <input
                     type="email"
                     value={g1Email}
@@ -397,7 +568,7 @@ export default function DemoPage() {
                 </label>
 
                 <label className="block">
-                  <span className="text-slate-600 font-semibold">Guardian 2 Email (SNS)</span>
+                  <span className="text-slate-600 font-semibold">Guardian 2 Email</span>
                   <input
                     type="email"
                     value={g2Email}
@@ -413,16 +584,50 @@ export default function DemoPage() {
                 onClick={handleStartDemo}
                 className="w-full py-3 rounded-xl bg-[#2563eb] hover:bg-blue-700 text-white font-semibold text-sm shadow-md"
               >
-                {busy ? "Starting Real AWS Trip..." : "Start Demo Trip →"}
+                {busy ? "Starting Demo Trip..." : "Start Demo & Get 2 Phone URLs →"}
               </button>
             </>
           ) : (
             <>
-              <div className="flex items-center justify-between">
-                <h2 className="font-display text-base font-bold">2. Live Traveler Control</h2>
-                <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-sky-100 text-sky-900">
-                  {tripId}
-                </span>
+              {/* 2 Phone URLs Box */}
+              <div className="p-3 rounded-xl bg-sky-50 border border-sky-200 space-y-2 text-xs">
+                <div className="font-bold text-[#0b162c]">Open These 2 Links on Your Phones:</div>
+                <div className="flex items-center justify-between gap-2 bg-white px-2.5 py-2 rounded-lg border border-sky-200">
+                  <a
+                    href={phone1Url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="truncate font-mono text-[11px] text-[#2563eb] font-semibold flex items-center gap-1"
+                  >
+                    <ExternalLink className="h-3 w-3 shrink-0" />
+                    Phone 1: /demo_ride/{tripId}
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => copyUrl(phone1Url, "Phone 1")}
+                    className="shrink-0 p-1 rounded bg-sky-50 text-slate-600 hover:text-[#0b162c]"
+                  >
+                    <Copy className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                <div className="flex items-center justify-between gap-2 bg-white px-2.5 py-2 rounded-lg border border-sky-200">
+                  <a
+                    href={phone2Url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="truncate font-mono text-[11px] text-[#2563eb] font-semibold flex items-center gap-1"
+                  >
+                    <ExternalLink className="h-3 w-3 shrink-0" />
+                    Phone 2: /demo_guardian/{tripId}
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => copyUrl(phone2Url, "Phone 2")}
+                    className="shrink-0 p-1 rounded bg-sky-50 text-slate-600 hover:text-[#0b162c]"
+                  >
+                    <Copy className="h-3.5 w-3.5" />
+                  </button>
+                </div>
               </div>
 
               {statusReason && (
@@ -431,10 +636,11 @@ export default function DemoPage() {
                 </div>
               )}
 
+              {/* Journey + Radius + Fog + Speed + Battery + Ping Time Controllers */}
               <div className="space-y-3 text-xs">
                 <label className="block">
                   <div className="flex justify-between font-semibold text-slate-700 mb-1">
-                    <span>Move Along Route (Start → Dest)</span>
+                    <span>Journey Slider (Start → Dest)</span>
                     <span className="font-mono">{routePct}%</span>
                   </div>
                   <input
@@ -443,6 +649,22 @@ export default function DemoPage() {
                     max={100}
                     value={routePct}
                     onChange={(e) => handleRouteSlide(Number(e.target.value))}
+                    className="w-full accent-[#2563eb]"
+                  />
+                </label>
+
+                <label className="block">
+                  <div className="flex justify-between font-semibold text-slate-700 mb-1">
+                    <span>Off-Route Radius</span>
+                    <span className="font-mono">{offRouteRadiusM}m</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={200}
+                    max={3000}
+                    step={100}
+                    value={offRouteRadiusM}
+                    onChange={(e) => setOffRouteRadiusM(Number(e.target.value))}
                     className="w-full accent-[#2563eb]"
                   />
                 </label>
@@ -460,11 +682,11 @@ export default function DemoPage() {
                     />
                   </label>
                   <label className="block">
-                    <span className="text-slate-600 font-semibold">Vis: {visibilityM}m</span>
+                    <span className="text-slate-600 font-semibold">Fog: {visibilityM}m</span>
                     <input
                       type="range"
                       min={50}
-                      max={3000}
+                      max={6000}
                       step={50}
                       value={visibilityM}
                       onChange={(e) => setVisibilityM(Number(e.target.value))}
@@ -484,35 +706,72 @@ export default function DemoPage() {
                   </label>
                 </div>
 
-                <div className="flex items-center justify-between">
-                  <label className="flex items-center gap-1.5 font-medium text-slate-700">
-                    <input
-                      type="checkbox"
-                      checked={isPostDusk}
-                      onChange={(e) => setIsPostDusk(e.target.checked)}
-                      className="accent-[#2563eb]"
-                    />
-                    Post-Dusk (Night)
-                  </label>
-
-                  <button
-                    type="button"
-                    onClick={() => setAutoPing((v) => !v)}
-                    className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold ${
-                      autoPing
-                        ? "bg-emerald-50 border border-emerald-200 text-emerald-800"
-                        : "bg-rose-50 border border-rose-200 text-rose-800"
-                    }`}
-                  >
-                    {autoPing ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-                    {autoPing
-                      ? "Auto-Ping ON"
-                      : `Paused (${silenceSec}s / ${demoTimeoutSec}s)`}
-                  </button>
+                {/* Ping Time Controller */}
+                <div className="p-2.5 rounded-xl bg-sky-50 border border-sky-200 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-slate-700">
+                      Ping Interval: <span className="font-mono">{pingIntervalSec}s</span>
+                    </span>
+                    <span className="text-[11px] font-mono text-slate-500">
+                      Timeout: {demoTimeoutSec}s
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={3}
+                    max={30}
+                    value={pingIntervalSec}
+                    onChange={(e) => setPingIntervalSec(Number(e.target.value))}
+                    className="w-full accent-[#2563eb]"
+                  />
+                  <div className="space-y-2 pt-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-slate-700">Simulated Time</span>
+                      <input
+                        type="time"
+                        value={simTime}
+                        onChange={(e) => applySimTime(e.target.value, true)}
+                        className="rounded-lg bg-white border border-sky-200 px-2 py-1 font-mono text-xs"
+                      />
+                    </div>
+                    <div className="grid grid-cols-4 gap-1">
+                      {[
+                        { label: "11:30 AM", val: "11:30" },
+                        { label: "5:15 PM", val: "17:15" },
+                        { label: "5:30 PM", val: "17:30" },
+                        { label: "7:30 PM", val: "19:30" },
+                      ].map((preset) => (
+                        <button
+                          key={preset.val}
+                          type="button"
+                          onClick={() => applySimTime(preset.val, true)}
+                          className={`py-1 rounded-md text-[10px] font-semibold transition ${
+                            simTime === preset.val
+                              ? "bg-indigo-600 text-white"
+                              : "bg-white text-slate-600 border border-sky-200 hover:text-[#0b162c]"
+                          }`}
+                        >
+                          {preset.label}
+                        </button>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setAutoPing((v) => !v)}
+                      className={`w-full inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold ${
+                        autoPing
+                          ? "bg-emerald-50 border border-emerald-200 text-emerald-800"
+                          : "bg-rose-50 border border-rose-200 text-rose-800"
+                      }`}
+                    >
+                      {autoPing ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+                      {autoPing ? "Auto-Ping ON" : `Paused (${silenceSec}s / ${demoTimeoutSec}s)`}
+                    </button>
+                  </div>
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-2 pt-1">
+              <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   onClick={() => sendDemoHeartbeat()}
@@ -547,33 +806,12 @@ export default function DemoPage() {
                 </button>
               </div>
 
-              <div className="grid grid-cols-2 gap-2 pt-1 border-t border-sky-100">
-                <a
-                  href={watchUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="py-2.5 px-3 rounded-xl border border-sky-200 bg-sky-50 text-[#0b162c] text-xs font-semibold flex items-center justify-center gap-1.5"
-                >
-                  <ExternalLink className="h-3.5 w-3.5 text-[#2563eb]" />
-                  Open Guardian View
-                </a>
-                <a
-                  href={`/ride?tripId=${encodeURIComponent(tripId)}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="py-2.5 px-3 rounded-xl border border-sky-200 bg-sky-50 text-[#0b162c] text-xs font-semibold flex items-center justify-center gap-1.5"
-                >
-                  <ExternalLink className="h-3.5 w-3.5 text-[#2563eb]" />
-                  Open Traveler /ride
-                </a>
-              </div>
-
               {shelters.length > 0 && (
                 <div className="pt-2 border-t border-sky-100 space-y-1.5">
                   <div className="text-[11px] font-mono uppercase tracking-wider text-slate-500">
                     Closest Safe Places Around {travelerName}
                   </div>
-                  {shelters.slice(0, 3).map((s) => (
+                  {shelters.slice(0, 5).map((s) => (
                     <div
                       key={s.id}
                       className="px-3 py-2 rounded-xl bg-sky-50/70 border border-sky-200 flex items-center justify-between gap-2 text-xs"

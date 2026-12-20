@@ -18,6 +18,7 @@ from backend.corridor import (
     compute_battery_drop_rate,
     get_timeout_seconds,
 )
+from backend.escalation import escalate_trip, reverse_geocode_landmark, sanitize_sns_subject
 from backend.shelters import find_nearest_shelters
 from backend.weather import get_weather_context
 
@@ -117,6 +118,7 @@ def handle_trip_start(body: dict[str, Any]) -> dict[str, Any]:
     traveler_name = str(body.get("traveler_name") or "Traveler").strip()
     traveler_phone = str(body.get("traveler_phone") or "").strip()
 
+    has_explicit_start = body.get("start_lat") is not None and body.get("start_lon") is not None
     lat = float(body.get("start_lat") or DEFAULT_START_LAT)
     lon = float(body.get("start_lon") or DEFAULT_START_LON)
     dest_lat = float(body["dest_lat"]) if body.get("dest_lat") is not None else None
@@ -144,10 +146,15 @@ def handle_trip_start(body: dict[str, Any]) -> dict[str, Any]:
         "traveler_name": traveler_name,
         "traveler_phone": traveler_phone,
         "guardians": guardians,
+        "has_explicit_start": has_explicit_start,
         "start_lat": lat,
         "start_lon": lon,
         "dest_lat": dest_lat,
         "dest_lon": dest_lon,
+        "demo_off_route_m": float(body["demo_off_route_m"]) if body.get("demo_off_route_m") is not None else None,
+        "demo_guardian_lat": float(body["demo_guardian_lat"]) if body.get("demo_guardian_lat") is not None else None,
+        "demo_guardian_lon": float(body["demo_guardian_lon"]) if body.get("demo_guardian_lon") is not None else None,
+        "demo_sim_time": str(body["demo_sim_time"]).strip() if body.get("demo_sim_time") else None,
         "last_lat": lat,
         "last_lon": lon,
         "speed_kmh": 0.0,
@@ -240,6 +247,16 @@ def handle_trip_heartbeat(body: dict[str, Any]) -> dict[str, Any]:
         is_post_dusk_override=body.get("is_post_dusk_override"),
     )
 
+    # If /trip/start didn't have client GPS yet, lock start_lat/start_lon to the first real GPS heartbeat.
+    first_gps_anchor = not trip.get("has_explicit_start", True) and not trip.get("demo_preset")
+    if first_gps_anchor:
+        trip["start_lat"] = lat
+        trip["start_lon"] = lon
+        trip["has_explicit_start"] = True
+
+    if body.get("demo_off_route_m") is not None:
+        trip["demo_off_route_m"] = float(body["demo_off_route_m"])
+
     route_waypoints, off_route_threshold_m, skip_corridor_check = build_trip_route_config(trip)
     status, callback_event, reason, deviation_m = classify_heartbeat(
         mode=str(trip.get("mode") or "two_wheeler"),
@@ -293,6 +310,21 @@ def handle_trip_heartbeat(body: dict[str, Any]) -> dict[str, Any]:
     if safe_house_target is not None:
         update_expr += ", safe_house_target = :sht"
         expr_values[":sht"] = safe_house_target
+    if first_gps_anchor:
+        update_expr += ", start_lat = :slat, start_lon = :slon, has_explicit_start = :hes"
+        expr_values[":slat"] = lat
+        expr_values[":slon"] = lon
+        expr_values[":hes"] = True
+    if body.get("demo_off_route_m") is not None:
+        update_expr += ", demo_off_route_m = :dorm"
+        expr_values[":dorm"] = float(body["demo_off_route_m"])
+    if body.get("demo_guardian_lat") is not None and body.get("demo_guardian_lon") is not None:
+        update_expr += ", demo_guardian_lat = :dglat, demo_guardian_lon = :dglon"
+        expr_values[":dglat"] = float(body["demo_guardian_lat"])
+        expr_values[":dglon"] = float(body["demo_guardian_lon"])
+    if body.get("demo_sim_time"):
+        update_expr += ", demo_sim_time = :dst"
+        expr_values[":dst"] = str(body["demo_sim_time"]).strip()
 
     table.update_item(
         Key={"trip_id": trip_id},
@@ -302,10 +334,41 @@ def handle_trip_heartbeat(body: dict[str, Any]) -> dict[str, Any]:
     )
 
     timeout_seconds = int(trip.get("timeout_seconds") or 120)
-    token_sent = _send_task_success_safe(
-        trip.get("task_token"),
-        {"event": callback_event, "trip_id": trip_id, "timeout_seconds": timeout_seconds},
-    )
+    already_escalated = bool(trip.get("escalation_sent"))
+    token_sent = False
+
+    if callback_event in {"LOW_BATTERY", "SILENT_ESCALATION"}:
+        if not already_escalated:
+            token_sent = _send_task_success_safe(
+                trip.get("task_token"),
+                {"event": callback_event, "trip_id": trip_id, "timeout_seconds": timeout_seconds},
+            )
+            if not token_sent:
+                try:
+                    esc_payload = escalate_trip(trip_id, trigger_reason=callback_event)
+                    topic_arn = os.environ.get("SNS_TOPIC_ARN", "").strip()
+                    if topic_arn:
+                        region = os.environ.get("AWS_REGION", "ap-south-1")
+                        boto3.client("sns", region_name=region).publish(
+                            TopicArn=topic_arn,
+                            Subject=esc_payload["sns_subject"],
+                            Message=esc_payload["sns_message"],
+                        )
+                except Exception:
+                    pass
+            try:
+                table.update_item(
+                    Key={"trip_id": trip_id},
+                    UpdateExpression="SET escalation_sent = :es",
+                    ExpressionAttributeValues={":es": True},
+                )
+            except Exception:
+                pass
+    else:
+        token_sent = _send_task_success_safe(
+            trip.get("task_token"),
+            {"event": callback_event, "trip_id": trip_id, "timeout_seconds": timeout_seconds},
+        )
 
     return _json_response(
         200,
@@ -360,6 +423,35 @@ def handle_trip_complete(body: dict[str, Any]) -> dict[str, Any]:
         {"event": "COMPLETED", "trip_id": trip_id},
     )
 
+    topic_arn = os.environ.get("SNS_TOPIC_ARN", "").strip()
+    if topic_arn:
+        try:
+            region = os.environ.get("AWS_REGION", "ap-south-1")
+            lat = float(trip.get("last_lat") or DEFAULT_START_LAT)
+            lon = float(trip.get("last_lon") or DEFAULT_START_LON)
+            landmark = reverse_geocode_landmark(lat, lon)
+            traveler_name = trip.get("traveler_name") or "Traveler"
+            destination = trip.get("destination") or "Destination"
+            app_base = os.environ.get("APP_BASE_URL", "https://main.d484azkd6ignu.amplifyapp.com").rstrip("/")
+            subject = sanitize_sns_subject(f"Sanjh Safe Arrival: {traveler_name} reached safely")
+            msg = (
+                f"SANJH SAFE ARRIVAL — {traveler_name.upper()}\n"
+                f"==================================================\n\n"
+                f"STATUS       : ARRIVED SAFELY\n"
+                f"DESTINATION  : {destination}\n"
+                f"NEAR LOCATION: {landmark}\n"
+                f"COORDINATES  : {lat:.5f}, {lon:.5f}\n"
+                f"CONFIRMED BY : {completed_by}\n\n"
+                f"TRIP SUMMARY\n"
+                f"------------\n"
+                f"{app_base}/watch/{trip_id}\n"
+            )
+            boto3.client("sns", region_name=region).publish(
+                TopicArn=topic_arn, Subject=subject, Message=msg
+            )
+        except Exception:
+            pass
+
     return _json_response(
         200,
         {"trip_id": trip_id, "status": "COMPLETED", "completed_by": completed_by},
@@ -413,6 +505,11 @@ def handle_get_trip(trip_id: str) -> dict[str, Any]:
         "status_reason": trip.get("status_reason"),
         "demo_preset": trip.get("demo_preset"),
         "timeout_seconds": trip.get("timeout_seconds"),
+        "demo_off_route_m": trip.get("demo_off_route_m"),
+        "demo_guardian_lat": trip.get("demo_guardian_lat"),
+        "demo_guardian_lon": trip.get("demo_guardian_lon"),
+        "demo_sim_time": trip.get("demo_sim_time"),
+        "expected_minutes": trip.get("expected_minutes"),
     }
     return _json_response(200, public_view)
 

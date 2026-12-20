@@ -21,7 +21,12 @@ import {
 import { completeTrip, getSafeHouses, getTrip, isApiConfigured, sendHeartbeat } from "../lib/api";
 import { enqueuePing, flushQueuedPings, getQueuedPings } from "../lib/offlineQueue";
 import { findOfflineShelters } from "../lib/offlineShelters";
-import { computeTravelRisk, formatEtaTime, formatSunsetDisplay } from "../lib/travelRisk";
+import {
+  computeTravelRisk,
+  formatEtaTime,
+  formatSunsetDisplay,
+  formatVisibilityTier,
+} from "../lib/travelRisk";
 
 function RecenterMap({ lat, lon }) {
   const map = useMap();
@@ -67,11 +72,13 @@ export default function RidePage() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [toastMsg, setToastMsg] = useState("");
   const [checkInCountdown, setCheckInCountdown] = useState(null);
+  const [confirmCompleteOpen, setConfirmCompleteOpen] = useState(false);
   const checkInDismissedAtRef = useRef(0);
 
   const holdTimerRef = useRef(null);
   const wakeLockRef = useRef(null);
   const lastTapRef = useRef(0);
+  const lowBatteryAlertedRef = useRef(false);
   const watchUrl = `${window.location.origin}/watch/${tripId}`;
 
   const showToast = (msg) => {
@@ -126,20 +133,30 @@ export default function RidePage() {
     return () => navigator.geolocation.clearWatch(watchId);
   }, [trip?.demo_preset, tripId]);
 
-  // Device battery where supported
+  // Device battery where supported (initial read + live levelchange listener)
   useEffect(() => {
     if (!navigator.getBattery) return;
     let mounted = true;
+    let batteryObj = null;
+    const handleLevelChange = () => {
+      if (mounted && batteryObj && typeof batteryObj.level === "number") {
+        setBatteryPct(Math.round(batteryObj.level * 100));
+      }
+    };
     navigator
       .getBattery()
       .then((bat) => {
-        if (mounted && typeof bat.level === "number") {
-          setBatteryPct(Math.round(bat.level * 100));
-        }
+        if (!mounted) return;
+        batteryObj = bat;
+        handleLevelChange();
+        bat.addEventListener("levelchange", handleLevelChange);
       })
       .catch(() => {});
     return () => {
       mounted = false;
+      if (batteryObj) {
+        batteryObj.removeEventListener("levelchange", handleLevelChange);
+      }
     };
   }, []);
 
@@ -164,7 +181,7 @@ export default function RidePage() {
           return null;
         }
         if (payload.silent_escalation) setStatus("ESCALATED");
-        else if (payload.is_post_dusk_override && payload.battery_pct < 15)
+        else if ((payload.is_post_dusk_override || isPostDusk) && payload.battery_pct < 15)
           setStatus("LOW_BATTERY_ALERT");
         else if (payload.visibility_override_m < 200 && payload.speed_kmh <= 28)
           setStatus("FOG_DELAY");
@@ -194,7 +211,7 @@ export default function RidePage() {
   // Arm 60-second check-in modal whenever backend classifies CHECK_IN_ARMED
   useEffect(() => {
     if (status === "CHECK_IN_ARMED") {
-      if (checkInCountdown === null && Date.now() - checkInDismissedAtRef.current > 15000) {
+      if (checkInCountdown === null && Date.now() - checkInDismissedAtRef.current > 300000) {
         setCheckInCountdown(60);
         if (navigator.vibrate) {
           try {
@@ -222,6 +239,19 @@ export default function RidePage() {
     }, 1000);
     return () => clearTimeout(timer);
   }, [checkInCountdown, dispatchHeartbeat]);
+
+  // Automatic post-dusk low-battery (<15%) alert dispatch as soon as battery drops below 15%
+  useEffect(() => {
+    if (!tripId || trip?.demo_preset) return;
+    if (status === "COMPLETED" || status === "ESCALATED" || status === "LOW_BATTERY_ALERT") return;
+    if (isPostDusk && batteryPct < 15 && !lowBatteryAlertedRef.current) {
+      lowBatteryAlertedRef.current = true;
+      dispatchHeartbeat({ battery_pct: batteryPct });
+      showToast(`Post-dusk low battery (${batteryPct}%) · guardian alert sent`);
+    } else if (batteryPct >= 15) {
+      lowBatteryAlertedRef.current = false;
+    }
+  }, [tripId, trip?.demo_preset, status, isPostDusk, batteryPct, dispatchHeartbeat]);
 
   // Automatic live GPS heartbeat: 8s when TEST_MODE timeout <= 60s, else 30s
   useEffect(() => {
@@ -342,8 +372,13 @@ export default function RidePage() {
         // ignore
       }
     }
+    setConfirmCompleteOpen(false);
     setStatus("COMPLETED");
-    showToast("Safe arrival confirmed!");
+  };
+
+  const handleCloseWindow = () => {
+    window.close();
+    window.location.href = "/";
   };
 
   const guardians = trip?.guardians || [];
@@ -353,6 +388,29 @@ export default function RidePage() {
     `https://wa.me/?text=${encodeURIComponent(
       `Hi ${name}, track my live Sanjh route here: ${watchUrl}`
     )}`;
+
+  if (status === "COMPLETED") {
+    return (
+      <div className="fixed inset-0 z-50 bg-emerald-600 text-white flex flex-col items-center justify-center p-6 text-center space-y-5">
+        <div className="h-20 w-20 rounded-full bg-white/20 flex items-center justify-center">
+          <CheckCircle2 className="h-12 w-12 text-white" />
+        </div>
+        <div className="space-y-2 max-w-sm">
+          <h1 className="font-display text-3xl font-bold">Reached Safely!</h1>
+          <p className="text-sm text-emerald-50 leading-relaxed">
+            Your cloud watch is closed and safe-arrival emails have been sent to your guardians.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={handleCloseWindow}
+          className="px-6 py-3 rounded-xl bg-white text-emerald-800 font-bold text-sm shadow-lg"
+        >
+          Close Window
+        </button>
+      </div>
+    );
+  }
 
   if (stealthMode) {
     return (
@@ -458,8 +516,9 @@ export default function RidePage() {
               <CloudFog className="h-3 w-3 text-[#2563eb]" />
               {temperatureC != null ? `${temperatureC}°C · ` : ""}
               {visibilityM >= 1000
-                ? `${(visibilityM / 1000).toFixed(1)} km vis`
-                : `${visibilityM}m fog`}
+                ? `${(visibilityM / 1000).toFixed(1)} km`
+                : `${visibilityM}m`}{" "}
+              · {formatVisibilityTier(visibilityM, isPostDusk)}
             </span>
           </div>
 
@@ -563,7 +622,7 @@ export default function RidePage() {
 
             <button
               type="button"
-              onClick={handleCompleteTrip}
+              onClick={() => setConfirmCompleteOpen(true)}
               className="py-3 px-3 rounded-xl bg-[#2563eb] hover:bg-blue-700 text-white font-semibold text-xs flex items-center justify-center gap-1.5 shadow-md shadow-blue-600/20"
             >
               <CheckCircle2 className="h-4 w-4" />
@@ -680,6 +739,36 @@ export default function RidePage() {
         </div>
       )}
 
+      {/* Confirm Safe Arrival (Yes / No) Modal */}
+      {confirmCompleteOpen && (
+        <div className="fixed inset-0 z-40 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-sm rounded-2xl border border-emerald-200 bg-white p-6 space-y-4 shadow-2xl text-center">
+            <h2 className="font-display text-xl font-bold text-[#0b162c]">
+              Are you sure you&apos;ve reached safely?
+            </h2>
+            <p className="text-xs text-slate-600">
+              This will close your safety watch and send a safe-arrival confirmation email.
+            </p>
+            <div className="grid grid-cols-2 gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => setConfirmCompleteOpen(false)}
+                className="py-3 px-3 rounded-xl border border-sky-200 bg-sky-50 text-slate-700 font-semibold text-xs"
+              >
+                No, Continue
+              </button>
+              <button
+                type="button"
+                onClick={handleCompleteTrip}
+                className="py-3 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs"
+              >
+                Yes, I&apos;m Safe
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* 60-Second Off-Route Check-In Modal (CHECK_IN_ARMED) */}
       {checkInCountdown !== null && (
         <div className="fixed inset-0 z-40 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
@@ -689,7 +778,10 @@ export default function RidePage() {
             </div>
             <h2 className="font-display text-xl font-bold text-[#0b162c]">Are you okay?</h2>
             <p className="text-xs text-slate-600 leading-relaxed">
-              You stopped away from your route in low visibility. Tap below within{" "}
+              {visibilityM < 200
+                ? "You stopped away from your route in low visibility."
+                : "You appear stopped away from your planned route."}{" "}
+              Tap below within{" "}
               <span className="font-mono font-bold text-rose-600">{checkInCountdown}s</span> to
               confirm you&apos;re safe, or we&apos;ll alert your guardians.
             </p>

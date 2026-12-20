@@ -57,11 +57,11 @@ flowchart LR
 | **Cloud Dead-Zone Escalation** | AWS Step Functions `waitForTaskToken` escalates automatically if the phone goes silent (10m Two-Wheeler, 15m Bus, 25m Train). |
 | **Pre-Trip Sunset & Fog Risk** | Compares AM/PM ETA against local sunset and live visibility (`Clear Daylight`, `Reaching After Sunset`, `Dense Fog Risk`). |
 | **Fog-Crawl vs. Off-Route** | Slow on-route travel in `<200m` fog calmly sets `Delayed by Dense Fog` (no false alarm). Straying off-route in fog or stopping off-path triggers a **60s Safety Check** that auto-alerts if unanswered. |
-| **Cold Battery Pre-Alert** | Post-dusk battery `<15%` triggers an immediate guardian briefing before shutdown. |
+| **Cold Battery Pre-Alert** | Live battery `levelchange` tracking triggers an immediate guardian briefing when post-dusk battery drops `<15%` before shutdown (with `task_token` race-safe SNS fallback). |
 | **3-Second Silent Hold & Stealth OLED** | Zero loud sirens or flashing strobes. Hold the center ring—or anywhere on the pure `#000000` Stealth OLED screen—for 3 seconds to alert silently. |
 | **1 km Safe Places + Emergency Calls** | Finds up to 5 nearest hospitals, police/fire stations, fuel pumps, pharmacies, shops, cafes, hotels, and transit hubs within **1 km** (2.5 km + offline JSON backup), with `112` / `108` / `101` call & walking links. |
 | **Zero-Login Guardian Dashboard** | Guardians open `/watch/:tripId` with no login—viewing live trail, AI briefing, telemetry, nearby safe places, and a dashed **Guardian → Traveler** path. |
-| **Interactive `/demo` Studio** | Dedicated `/demo` route for judges/presenters to place Start, Destination, and Guardian pins on a map and control live movement, fog, battery, and dead-zone timeouts. |
+| **Interactive `/demo` Studio** | Dedicated `/demo` remote controller generating synced `/demo_ride/:tripId` and `/demo_guardian/:tripId` URLs with live Start/Dest/Guardian pins, simulated AM/PM time + duration, off-route radius, fog, battery, and ping interval controls. |
 
 ---
 

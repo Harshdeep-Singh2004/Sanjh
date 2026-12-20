@@ -117,7 +117,8 @@ def build_trip_route_config(
     """Return (waypoints, off_route_threshold_m, skip_corridor_check) for a trip."""
     mode = str(trip.get("mode") or "two_wheeler")
     cfg = MODE_CONFIG.get(mode, MODE_CONFIG["two_wheeler"])
-    base_threshold = float(cfg["off_route_m"])
+    demo_off_route = trip.get("demo_off_route_m")
+    base_threshold = float(demo_off_route) if demo_off_route is not None else float(cfg["off_route_m"])
 
     if trip.get("demo_preset"):
         return (CORRIDOR_WAYPOINTS, base_threshold, False)
@@ -131,8 +132,11 @@ def build_trip_route_config(
         s_lat_f, s_lon_f = float(s_lat), float(s_lon)
         d_lat_f, d_lon_f = float(d_lat), float(d_lon)
         total_dist_m = haversine_m(s_lat_f, s_lon_f, d_lat_f, d_lon_f)
-        # Allow realistic road curvature (20% of trip length, capped at 3 km) on custom routes.
-        dynamic_threshold = max(base_threshold, min(3000.0, total_dist_m * 0.20))
+        if demo_off_route is not None:
+            dynamic_threshold = base_threshold
+        else:
+            # Allow realistic road curvature (20% of trip length, capped at 3 km) on custom routes.
+            dynamic_threshold = max(base_threshold, min(3000.0, total_dist_m * 0.20))
         return ([(s_lat_f, s_lon_f), (d_lat_f, d_lon_f)], round(dynamic_threshold, 1), False)
 
     # Custom trip without destination coordinates: skip corridor check to avoid false alarms.

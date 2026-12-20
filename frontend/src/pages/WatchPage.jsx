@@ -23,7 +23,7 @@ import {
 } from "lucide-react";
 import { completeTrip, getTrip, isApiConfigured } from "../lib/api";
 import { buildGoogleMapsWalkingUrl } from "../lib/offlineShelters";
-import { computeTravelRisk, formatEtaTime } from "../lib/travelRisk";
+import { computeTravelRisk, formatEtaTime, formatVisibilityTier } from "../lib/travelRisk";
 
 const STATUS_STYLES = {
   ACTIVE: {
@@ -99,6 +99,7 @@ export default function WatchPage() {
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const [confirmModalOpen, setConfirmModalOpen] = useState(false);
   const [parentPos, setParentPos] = useState(() =>
     hasDemoGuardian ? [Number(demoGLat), Number(demoGLon)] : null
   );
@@ -185,7 +186,13 @@ export default function WatchPage() {
           : prev
       );
     }
+    setConfirmModalOpen(false);
     setConfirming(false);
+  };
+
+  const handleCloseWindow = () => {
+    window.close();
+    window.location.href = "/";
   };
 
   if (loading) {
@@ -207,6 +214,30 @@ export default function WatchPage() {
         >
           Back to Sanjh
         </Link>
+      </div>
+    );
+  }
+
+  if (trip.status === "COMPLETED") {
+    return (
+      <div className="fixed inset-0 z-50 bg-emerald-600 text-white flex flex-col items-center justify-center p-6 text-center space-y-5">
+        <div className="h-20 w-20 rounded-full bg-white/20 flex items-center justify-center">
+          <CheckCircle2 className="h-12 w-12 text-white" />
+        </div>
+        <div className="space-y-2 max-w-sm">
+          <h1 className="font-display text-3xl font-bold">Arrived Safely!</h1>
+          <p className="text-sm text-emerald-50 leading-relaxed">
+            {trip.traveler_name || "Traveler"} has reached safely. The cloud watch is closed and
+            confirmation emails have been sent.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={handleCloseWindow}
+          className="px-6 py-3 rounded-xl bg-white text-emerald-800 font-bold text-sm shadow-lg"
+        >
+          Close Window
+        </button>
       </div>
     );
   }
@@ -440,7 +471,14 @@ export default function WatchPage() {
               <CloudFog className="h-3.5 w-3.5" />
               Visibility
             </div>
-            <div className="text-lg font-bold mt-0.5">{trip.visibility_m ?? 180}m</div>
+            <div className="text-base font-bold mt-0.5">
+              {(trip.visibility_m ?? 180) >= 1000
+                ? `${((trip.visibility_m ?? 180) / 1000).toFixed(1)} km`
+                : `${trip.visibility_m ?? 180}m`}{" "}
+              <span className="text-xs font-semibold text-sky-700">
+                · {formatVisibilityTier(trip.visibility_m ?? 180, trip.is_post_dusk)}
+              </span>
+            </div>
           </div>
 
           <div className="p-3.5 rounded-2xl border border-sky-200 bg-white/90 shadow-sm">
@@ -490,18 +528,47 @@ export default function WatchPage() {
           </a>
         </div>
 
-        {trip.status !== "COMPLETED" && (
-          <button
-            type="button"
-            disabled={confirming}
-            onClick={handleConfirmSafeArrival}
-            className="w-full py-3.5 rounded-xl bg-[#2563eb] hover:bg-blue-700 text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-md shadow-blue-600/20 disabled:opacity-50"
-          >
-            <CheckCircle2 className="h-4 w-4" />
-            {confirming ? "Confirming..." : "Confirm Safe Arrival"}
-          </button>
-        )}
+        <button
+          type="button"
+          disabled={confirming}
+          onClick={() => setConfirmModalOpen(true)}
+          className="w-full py-3.5 rounded-xl bg-[#2563eb] hover:bg-blue-700 text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-md shadow-blue-600/20 disabled:opacity-50"
+        >
+          <CheckCircle2 className="h-4 w-4" />
+          Confirm Safe Arrival
+        </button>
       </main>
+
+      {confirmModalOpen && (
+        <div className="fixed inset-0 z-40 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-sm rounded-2xl border border-emerald-200 bg-white p-6 space-y-4 shadow-2xl text-center">
+            <h2 className="font-display text-xl font-bold text-[#0b162c]">
+              Confirm Safe Arrival?
+            </h2>
+            <p className="text-xs text-slate-600">
+              Are you sure {trip.traveler_name || "the traveler"} has arrived safely? This will
+              close the watch and send confirmation emails.
+            </p>
+            <div className="grid grid-cols-2 gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => setConfirmModalOpen(false)}
+                className="py-3 px-3 rounded-xl border border-sky-200 bg-sky-50 text-slate-700 font-semibold text-xs"
+              >
+                No, Continue
+              </button>
+              <button
+                type="button"
+                disabled={confirming}
+                onClick={handleConfirmSafeArrival}
+                className="py-3 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs disabled:opacity-50"
+              >
+                {confirming ? "Closing..." : "Yes, Confirmed"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
